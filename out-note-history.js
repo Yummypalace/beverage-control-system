@@ -61,13 +61,14 @@
   }
 
   // Legacy logs have no direct link between a borrow and its return.
-  // Match conservatively: identical item, location, borrower identity,
-  // chronological order and quantity; explicit return-note date points to the borrowing date.
-  // Ambiguous matches stay 待核实.
+  // Match by item and normalized borrower only. Allocate returns oldest-first;
+  // storage location and dates mentioned in notes do not restrict settlement.
+  // Unidentified or excessive returns stay 待核实.
   function borrowerName(r){
     const raw=parseNote(r).note;
     if(!raw)return '';
     let part=raw.replace(/\b\d{1,4}[/-]\d{1,2}[/-]\d{1,4}\b/g,' ')
+      .replace(/\b\d{1,2}[/-]\d{1,2}\b/g,' ')
       .replace(/[（(][^）)]*[）)]/g,' ')
       .replace(/^\s*[-–—:：]+\s*/,'').trim();
     const marker=part.match(/借(?:出|了|的)?|还(?:回|给|会|了|酒|款)/);
@@ -79,20 +80,6 @@
     // Formal titles can vary in hand-written notes; normalize only this
     // conventional suffix, not fuzzy spellings or unrelated people.
     return part.replace(/\s+(?:boss|老板)\s*$/i,'').toLowerCase();
-  }
-
-  // 还回备注中的日期表示原借出日期，例如 Jacky-1/11/26。
-  // 不使用还回日期去猜原借出单；无日期时按最早借出优先匹配。
-  function referencedBorrowDate(r){
-    if(r.action!=='RETURN')return '';
-    const raw=parseNote(r).note;
-    const match=raw.match(/(?:^|[^\d])(\d{1,2})[\/-](\d{1,2})[\/-](\d{2}|\d{4})(?!\d)/);
-    if(!match)return '';
-    const day=Number(match[1]),month=Number(match[2]);
-    const year=match[3].length===2?2000+Number(match[3]):Number(match[3]);
-    const d=new Date(Date.UTC(year,month-1,day));
-    if(d.getUTCFullYear()!==year||d.getUTCMonth()!==month-1||d.getUTCDate()!==day)return '';
-    return String(year).padStart(4,'0')+'-'+String(month).padStart(2,'0')+'-'+String(day).padStart(2,'0');
   }
 
   function borrowingStatus(allLogs){
@@ -107,11 +94,10 @@
 
     for(const r of ordered){
       const itemKey=String(r.item_id||r.item_name||'');
-      const location=parseNote(r).location;
       const name=borrowerName(r);
       const qty=Number(r.quantity||0);
-      if(!itemKey||!location||!Number.isFinite(qty)||qty<=0){if(r.action==='RETURN')loans.returnIssues.set(String(r.id),'归还待核实');continue;}
-      const key=itemKey+'|'+location+'|'+name;
+      if(!itemKey||!Number.isFinite(qty)||qty<=0){if(r.action==='RETURN')loans.returnIssues.set(String(r.id),'归还待核实');continue;}
+      const key=JSON.stringify([itemKey,name]);
       if(r.action==='BORROW'){
         const loan={quantity:qty,returned:0,returns:[],name,status:'',borrowDate:dateOf(r)};
         loans.set(String(r.id),loan);
@@ -121,24 +107,11 @@
         }
       }else{
         // A return without a usable borrower name cannot safely settle a loan.
-        const specifiedDate=referencedBorrowDate(r);
-        const openLoans=(queues.get(key)||[]).filter(x=>x.returned<x.quantity-0.000001);
-        const datedLoans=specifiedDate?openLoans.filter(x=>x.borrowDate===specifiedDate):openLoans;
-        // Older narrative notes sometimes state an approximate/incorrect loan date.
-        // Only fall back when no loan exists on that date, one OPEN loan has the
-        // exact remaining quantity, and the note explicitly says it was returned.
-        // Never fall back when the named date matches a loan (even if qty differs).
-        const unambiguousFallback=specifiedDate&&datedLoans.length===0 &&
-          /还回|归还|已还|还来了|returned/i.test(parseNote(r).note)
-          ?openLoans.filter(x=>Math.abs((x.quantity-x.returned)-qty)<0.000001):[];
-        const candidates=datedLoans.length?datedLoans
-          :(unambiguousFallback.length===1?unambiguousFallback:datedLoans);
-        // Without an explicit borrowing date, settle oldest open loans first.
-        // With a date, keep the allocation restricted to that date (or the existing
-        // unique legacy fallback). Never allocate an excessive return automatically.
+        const candidates=(queues.get(key)||[]).filter(x=>x.returned<x.quantity-0.000001);
+        // Never allocate an excessive return automatically.
         const available=candidates.reduce((sum,loan)=>sum+loan.quantity-loan.returned,0);
         if(!name||!candidates.length||qty>available+0.000001){
-          (candidates.length?candidates:openLoans).forEach(loan=>{loan.status='待核实';});
+          candidates.forEach(loan=>{loan.status='待核实';});
           loans.returnIssues.set(String(r.id),'归还待核实');
           continue;
         }
