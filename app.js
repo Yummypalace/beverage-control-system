@@ -27,6 +27,7 @@ async function showApp(user){
   initSidebarNavigation();
   appSessionReady=true;
   await loadAll();
+  if(typeof window.refreshBorrowReminders==='function')window.refreshBorrowReminders();
   subscribeRealtime();
 }
 async function login(){$("loginMsg").textContent="登录中...";const{error}=await sb.auth.signInWithPassword({email:$("email").value.trim(),password:$("password").value});$("loginMsg").textContent=error?error.message:""}
