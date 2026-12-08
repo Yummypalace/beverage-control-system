@@ -30,14 +30,15 @@
     section.innerHTML=
       '<div class="br-head"><div><h2>借出／还回管理</h2><p>先查看未还提醒，再查看全部借出及还回记录；匹配不明确的记录会提示待核实。</p></div><button type="button" id="brRefresh" class="secondary">刷新记录</button></div>'+
       '<div class="br-stats"><div class="card"><span>尚未还清</span><strong id="brOpenCount">—</strong><small>笔借出记录</small></div><div class="card"><span>超过提醒天数</span><strong id="brOldCount">—</strong><small>笔需要跟进</small></div><div class="card"><span>尚未归还数量</span><strong id="brOutstandingQty">—</strong><small>合计瓶／记录单位</small></div></div>'+
-      '<div class="card br-filter"><label>提醒门槛<select id="brThreshold"><option value="3">超过3天</option><option value="7" selected>超过7天</option><option value="14">超过14天</option><option value="30">超过30天</option></select></label><label>查看<select id="brScope"><option value="attention">需要跟进</option><option value="all">全部未还</option><option value="unmatched">待核实</option></select></label><label>搜索<input type="search" id="brSearch" placeholder="借出人／饮料／备注"></label><div class="br-filter-hint">提醒天数从借出日期计算，不等于约定归还期限。归还情况按借还记录自动匹配。</div></div>'+
-      '<div class="card br-list"><div class="br-list-head"><h3>未还提醒</h3><span id="brCount" class="hint"></span></div><div class="tablewrap"><table><thead><tr><th>借出日期</th><th>已借天数</th><th>借出人／备注</th><th>酒水</th><th>位置</th><th>借出</th><th>已还</th><th>未还</th><th>情况</th><th>操作</th></tr></thead><tbody id="brBody"><tr><td colspan="10">正在读取…</td></tr></tbody></table></div></div>'+
+      '<div class="card br-filter"><label>提醒门槛<select id="brThreshold"><option value="3">超过3天</option><option value="7" selected>超过7天</option><option value="14">超过14天</option><option value="30">超过30天</option></select></label><label>查看<select id="brScope"><option value="attention">需要跟进</option><option value="all">全部未还</option><option value="unmatched">待核实</option></select></label><label>借出人<select id="brPerson"><option value="">全部人员</option></select></label><label>搜索<input type="search" id="brSearch" placeholder="借出人／饮料／备注"></label><div class="br-filter-hint">提醒天数从借出日期计算，不等于约定归还期限。归还情况按借还记录自动匹配。</div></div>'+
+      '<div class="card br-list"><div class="br-list-head"><h3>未还提醒</h3><span id="brCount" class="hint"></span></div><div id="brPersonSummary" class="br-person-summary" hidden></div><div class="tablewrap"><table><thead><tr><th>借出日期</th><th>已借天数</th><th>借出人／备注</th><th>酒水</th><th>位置</th><th>借出</th><th>已还</th><th>未还</th><th>情况</th><th>操作</th></tr></thead><tbody id="brBody"><tr><td colspan="10">正在读取…</td></tr></tbody></table></div></div>'+
       '<div class="card br-list br-history"><div class="br-list-head"><h3>全部借出／还回记录</h3><span id="brHistoryCount" class="hint"></span></div><div class="br-history-tools"><label>操作<select id="brHistoryAction"><option value="all">全部</option><option value="BORROW">只看借出</option><option value="RETURN">只看还回</option></select></label><label>搜索<input type="search" id="brHistorySearch" placeholder="饮料／人员／备注"></label></div><div class="tablewrap"><table><thead><tr><th>日期</th><th>操作</th><th>借出人／还回人及备注</th><th>酒水</th><th>位置</th><th>数量</th><th>归还状态</th></tr></thead><tbody id="brHistoryBody"><tr><td colspan="7">正在读取…</td></tr></tbody></table></div></div>'+ 
       '<p class="br-foot">仅供跟进提醒：本页面不会改变库存、出库、还回或月结。确认已经归还的酒，请通过原来的「还回」功能登记，系统才会自动减少未还数量。</p>';
     document.querySelector('.content-area').appendChild(section);
     el('brRefresh').onclick=load;
     el('brThreshold').onchange=event=>{threshold=Number(event.target.value)||7;render();};
     el('brScope').onchange=render;
+    el('brPerson').onchange=()=>{if(el('brPerson').value){el('brScope').value='all';el('brSearch').value='';}render();};
     el('brHistoryAction').onchange=renderHistory;
     el('brHistorySearch').oninput=renderHistory;
     el('brSearch').oninput=render;
@@ -190,10 +191,34 @@
     if(!body)return;
     const today=todayInSingapore();
     const all=entries.map(e=>({...e,days:ageDays(e.date,today)}));
-    const beyond=all.filter(e=>e.days>threshold);
+    const picker=el('brPerson');
+    const previous=picker.value;
+    const personKey=e=>String(e.name||'').trim().toLowerCase();
+    const people=new Map();
+    all.forEach(e=>{const key=personKey(e);if(key&&!people.has(key))people.set(key,String(e.name).trim());});
+    picker.innerHTML='<option value="">全部人员</option>'+Array.from(people.entries()).sort((a,b)=>a[1].localeCompare(b[1],'zh-SG',{sensitivity:'base'})).map(([key,name])=>'<option value="'+h('person:'+key)+'">'+h(name)+'</option>').join('')+(all.some(e=>!personKey(e))?'<option value="unknown">借出人待核实</option>':'');
+    if(Array.from(picker.options).some(o=>o.value===previous))picker.value=previous;
+    const selected=picker.value;
+    const personal=all.filter(e=>!selected||(selected==='unknown'?!personKey(e):selected==='person:'+personKey(e)));
+    const summary=el('brPersonSummary');
+    summary.hidden=!selected;
+    if(selected){
+      const totals=new Map();
+      personal.forEach(e=>{
+        const key=String(e.item_id||e.item_name||'');
+        const row=totals.get(key)||{name:e.item_name||'未命名酒水',qty:0,pending:0};
+        row.qty=amount(row.qty+e.remaining);
+        if(e.ambiguous)row.pending=amount(row.pending+e.remaining);
+        totals.set(key,row);
+      });
+      const groups=Array.from(totals.values()).sort((a,b)=>a.name.localeCompare(b.name,'zh-SG'));
+      const qty=amount(personal.reduce((v,e)=>v+e.remaining,0));
+      summary.innerHTML='<div class="br-person-head"><div><small>'+h(picker.options[picker.selectedIndex].text)+' · 累计未还（含所有日期）</small><strong>'+qty+' <span>瓶／记录单位</span></strong></div><span>'+groups.length+' 种酒水 · '+personal.length+' 笔借出</span></div><div class="br-person-items">'+groups.map(g=>'<div><span>'+h(g.name)+(g.pending?' <small>含待核实 '+g.pending+'</small>':'')+'</span><b>'+g.qty+'</b></div>').join('')+'</div><small>按现有借还匹配结果汇总；待核实数量仍列入未还，不代表已确认欠酒。此汇总不受提醒天数或关键词限制。</small>';
+    }else summary.innerHTML='';
+    const beyond=personal.filter(e=>e.days>threshold);
     const urgent=all.filter(e=>e.days>threshold||e.ambiguous);
-    const totalQty=amount(all.reduce((v,e)=>v+e.remaining,0));
-    el('brOpenCount').textContent=all.length;
+    const totalQty=amount(personal.reduce((v,e)=>v+e.remaining,0));
+    el('brOpenCount').textContent=personal.length;
     el('brOldCount').textContent=beyond.length;
     el('brOutstandingQty').textContent=totalQty;
     const navCount=el('brNavCount');
@@ -204,7 +229,7 @@
     }
     const scope=el('brScope').value;
     const keyword=el('brSearch').value.trim().toLowerCase();
-    const rows=all.filter(e=>{
+    const rows=personal.filter(e=>{
       if(scope==='attention'&&!(e.days>threshold||e.ambiguous))return false;
       if(scope==='unmatched'&&!e.ambiguous)return false;
       return !keyword||[e.name,e.note,e.item_name,e.location,e.date].join(' ').toLowerCase().includes(keyword);
@@ -227,10 +252,11 @@
       '#borrowReminders{padding-bottom:30px}#borrowReminders .br-head{display:flex;justify-content:space-between;align-items:start;gap:12px;margin-bottom:14px}#borrowReminders h2{font-size:23px;margin:0 0 6px}#borrowReminders .br-head p,#borrowReminders .br-foot{color:#667085;font-size:13px;line-height:1.6;margin:0}#borrowReminders .br-foot{margin:12px 2px}'+
       '#borrowReminders .br-history{margin-bottom:14px}#borrowReminders .br-history-tools{display:flex;flex-wrap:wrap;gap:12px;margin-bottom:12px}#borrowReminders .br-history-tools label{display:flex;align-items:center;gap:8px;font-size:12px;color:#667085}#borrowReminders .br-history-tools input{min-width:210px}#borrowReminders .br-history .tablewrap{max-height:50vh}'+
       '#borrowReminders .br-stats{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px;margin-bottom:12px}#borrowReminders .br-stats .card{padding:14px}#borrowReminders .br-stats span,#borrowReminders .br-stats small{display:block;color:#667085;font-size:12px}#borrowReminders .br-stats strong{display:block;color:#172033;font-size:28px;margin:6px 0}'+
-      '#borrowReminders .br-filter{display:grid;grid-template-columns:160px 160px minmax(180px,1fr);align-items:end;gap:12px;margin-bottom:12px;background:#f8fafc}#borrowReminders .br-filter label{color:#667085;font-size:12px;font-weight:600;display:flex;flex-direction:column;gap:6px}#borrowReminders .br-filter input,#borrowReminders .br-filter select{width:100%}#borrowReminders .br-filter-hint{grid-column:1/-1;color:#667085;font-size:12px}'+
+      '#borrowReminders .br-filter{display:grid;grid-template-columns:repeat(3,minmax(130px,1fr)) minmax(180px,1.4fr);align-items:end;gap:12px;margin-bottom:12px;background:#f8fafc}#borrowReminders .br-filter label{color:#667085;font-size:12px;font-weight:600;display:flex;flex-direction:column;gap:6px}#borrowReminders .br-filter input,#borrowReminders .br-filter select{width:100%}#borrowReminders .br-filter-hint{grid-column:1/-1;color:#667085;font-size:12px}'+
       '#borrowReminders .br-list{padding:14px}#borrowReminders .br-list-head{display:flex;align-items:center;justify-content:space-between;gap:12px}#borrowReminders .br-list-head h3{font-size:17px;margin:0 0 12px}#borrowReminders .tablewrap{max-height:65vh;overflow:auto}#borrowReminders table{min-width:1040px;width:100%}#borrowReminders th{position:sticky;top:0;background:#f8fafc;z-index:2}#borrowReminders td,#borrowReminders th{padding:11px 9px}#borrowReminders .br-note{font-size:12px;color:#667085;margin-top:5px;max-width:250px;white-space:normal;overflow-wrap:anywhere}'+
       '#borrowReminders .br-status{display:inline-block;font-size:12px;padding:4px 8px;font-weight:700;border-radius:999px;white-space:nowrap}#borrowReminders .br-overdue{background:#fff0e8;color:#b54708}#borrowReminders .br-unconfirmed{background:#fff3d8;color:#9a6800}#borrowReminders .br-normal{background:#e9f5f0;color:#087f5b}#borrowReminders .br-empty{text-align:center;color:#667085;padding:20px}#borrowReminders td button{white-space:nowrap;padding:6px 9px;font-size:12px}'+
-      '@media(max-width:780px){#borrowReminders .br-stats{grid-template-columns:1fr 1fr}#borrowReminders .br-filter{grid-template-columns:1fr 1fr}#borrowReminders .br-filter label:nth-child(3){grid-column:1/-1}}';
+      '#borrowReminders .br-person-summary{margin:0 0 16px;padding:14px;border:1px solid #e2e8f0;border-radius:10px;background:#f8fafc}#borrowReminders .br-person-summary[hidden]{display:none}#borrowReminders .br-person-head{display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap}#borrowReminders .br-person-head strong{display:block;font-size:28px;color:#172033;margin:5px 0}#borrowReminders .br-person-head strong span,#borrowReminders .br-person-summary small,#borrowReminders .br-person-head>span{font-size:12px;color:#667085}#borrowReminders .br-person-items{display:grid;grid-template-columns:repeat(auto-fit,minmax(180px,1fr));gap:8px;margin:10px 0}#borrowReminders .br-person-items>div{display:flex;justify-content:space-between;gap:10px;background:#fff;border:1px solid #e2e8f0;border-radius:8px;padding:9px 10px}'+
+      '@media(max-width:780px){#borrowReminders .br-stats{grid-template-columns:1fr 1fr}#borrowReminders .br-filter{grid-template-columns:1fr 1fr}#borrowReminders .br-filter label:nth-child(4){grid-column:1/-1}}';
     document.head.appendChild(sheet);
   }
   function init(){
