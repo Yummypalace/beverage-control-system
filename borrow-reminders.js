@@ -41,7 +41,7 @@
     el('brThreshold').onchange=event=>{threshold=Number(event.target.value)||7;render();};
     el('brScope').onchange=render;
     el('brViewDate').onclick=()=>{viewMode='date';render();};
-    el('brViewPerson').onclick=()=>{viewMode='person';render();};
+    el('brViewPerson').onclick=()=>{viewMode='person';el('brPerson').value='';el('brScope').value='all';el('brSearch').value='';render();};
     el('brCopy').onclick=copyOutstanding;
     el('brGroupedView').addEventListener('click',event=>{const button=event.target.closest('[data-br-person]');if(!button)return;el('brPerson').value=button.dataset.brPerson;el('brScope').value='all';el('brSearch').value='';viewMode='date';render();});
     el('brPerson').onchange=()=>{if(el('brPerson').value){el('brScope').value='all';el('brSearch').value='';}render();};
