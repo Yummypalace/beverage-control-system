@@ -60,6 +60,20 @@
       else if(el('applyOutNoteFilter'))el('applyOutNoteFilter').click();
     });
   }
+  // Correct the visual order whenever the page is opened, including when
+  // a browser restores an already-rendered page from its back/forward cache.
+  function enforceReminderFirst(){
+    const root=el(PAGE);
+    const stats=root?.querySelector('.br-stats');
+    const history=root?.querySelector('.br-history');
+    if(root&&stats&&history&&history.compareDocumentPosition(stats)&Node.DOCUMENT_POSITION_FOLLOWING){
+      root.insertBefore(stats,history);
+      const filter=root.querySelector('.br-filter');
+      const reminders=el('brBody')?.closest('.br-list');
+      if(filter)root.insertBefore(filter,history);
+      if(reminders)root.insertBefore(reminders,history);
+    }
+  }
   function navigation(){
     const nav=document.querySelector('.side-nav');
     if(!nav)return;
@@ -77,6 +91,7 @@
       if(page===PAGE){
         document.querySelectorAll('.content-area > [id]').forEach(p=>{if(p.id!==PAGE)p.style.display='none';});
         if(own)own.style.display='block';
+        enforceReminderFirst();
         document.querySelectorAll('.side-nav a').forEach(a=>a.classList.toggle('active',a.getAttribute('href')==='#'+PAGE));
         load();
         window.scrollTo({top:0,behavior:'smooth'});
@@ -224,7 +239,7 @@
       setTimeout(init,180);return;
     }
     installed=true;
-    build();styles();navigation();
+    build();enforceReminderFirst();styles();navigation();
     window.refreshBorrowReminders=load;
     load();
   }
