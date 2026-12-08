@@ -51,6 +51,9 @@
     const action=String(r.action||'');
     if(r.correction_ref)return false;
     if(action==='CREATE'||action==='EDIT'||action==='ADJUST')return false;
+    // Borrow and return are always visible, even when the borrower note is blank.
+    // Their individual item histories and the outstanding reminder already contain them.
+    if(action==='BORROW'||action==='RETURN')return true;
     // Platform takeaway orders must appear here even without a manual note.
     if(action==='OUT'&&r.out_type==='TAKEAWAY')return true;
     const p=parseNote(r);
