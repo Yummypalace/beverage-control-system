@@ -7,6 +7,8 @@
   let loadSequence=0;
   let loading=false;
   let threshold=7;
+  let viewMode='date';
+  let copyRows=[];
   const PAGE='borrowReminders';
   const el=id=>document.getElementById(id);
   const h=value=>String(value==null?'':value).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
@@ -31,13 +33,17 @@
       '<div class="br-head"><div><h2>借出／还回管理</h2><p>先查看未还提醒，再查看全部借出及还回记录；匹配不明确的记录会提示待核实。</p></div><button type="button" id="brRefresh" class="secondary">刷新记录</button></div>'+
       '<div class="br-stats"><div class="card"><span>尚未还清</span><strong id="brOpenCount">—</strong><small>笔借出记录</small></div><div class="card"><span>超过提醒天数</span><strong id="brOldCount">—</strong><small>笔需要跟进</small></div><div class="card"><span>尚未归还数量</span><strong id="brOutstandingQty">—</strong><small>合计瓶／记录单位</small></div></div>'+
       '<div class="card br-filter"><label>提醒门槛<select id="brThreshold"><option value="3">超过3天</option><option value="7" selected>超过7天</option><option value="14">超过14天</option><option value="30">超过30天</option></select></label><label>查看<select id="brScope"><option value="attention">需要跟进</option><option value="all">全部未还</option><option value="unmatched">待核实</option></select></label><label>借出人<select id="brPerson"><option value="">全部人员</option></select></label><label>搜索<input type="search" id="brSearch" placeholder="借出人／饮料／备注"></label><div class="br-filter-hint">提醒天数从借出日期计算，不等于约定归还期限。归还情况按借还记录自动匹配。</div></div>'+
-      '<div class="card br-list"><div class="br-list-head"><h3>未还提醒</h3><span id="brCount" class="hint"></span></div><div id="brPersonSummary" class="br-person-summary" hidden></div><div class="tablewrap"><table><thead><tr><th>借出日期</th><th>已借天数</th><th>借出人／备注</th><th>酒水</th><th>位置</th><th>未还</th><th>情况</th><th>操作</th></tr></thead><tbody id="brBody"><tr><td colspan="8">正在读取…</td></tr></tbody></table></div></div>'+
+      '<div class="card br-list"><div class="br-list-head"><h3>未还提醒</h3><span id="brCount" class="hint"></span></div><div class="br-view-tools"><div class="br-view-switch"><button type="button" id="brViewDate" class="secondary" aria-pressed="true">按日期明细</button><button type="button" id="brViewPerson" class="secondary" aria-pressed="false">按人员汇总</button></div><div><button type="button" id="brCopy" class="secondary">复制未还清单</button><span id="brCopyStatus" class="hint" role="status"></span></div></div><div id="brPersonSummary" class="br-person-summary" hidden></div><div id="brDateView" class="tablewrap"><table><thead><tr><th>借出日期</th><th>已借天数</th><th>借出人／备注</th><th>酒水</th><th>位置</th><th>未还</th><th>情况</th><th>操作</th></tr></thead><tbody id="brBody"><tr><td colspan="8">正在读取…</td></tr></tbody></table></div><div id="brGroupedView" hidden></div></div>'+
       '<div class="card br-list br-history"><div class="br-list-head"><h3>全部借出／还回记录</h3><span id="brHistoryCount" class="hint"></span></div><div class="br-history-tools"><label>操作<select id="brHistoryAction"><option value="all">全部</option><option value="BORROW">只看借出</option><option value="RETURN">只看还回</option></select></label><label>搜索<input type="search" id="brHistorySearch" placeholder="饮料／人员／备注"></label></div><div class="tablewrap"><table><thead><tr><th>日期</th><th>操作</th><th>借出人／还回人及备注</th><th>酒水</th><th>位置</th><th>数量</th><th>归还状态</th></tr></thead><tbody id="brHistoryBody"><tr><td colspan="7">正在读取…</td></tr></tbody></table></div></div>'+ 
       '<p class="br-foot">仅供跟进提醒：本页面不会改变库存、出库、还回或月结。确认已经归还的酒，请通过原来的「还回」功能登记，系统才会自动减少未还数量。</p>';
     document.querySelector('.content-area').appendChild(section);
     el('brRefresh').onclick=load;
     el('brThreshold').onchange=event=>{threshold=Number(event.target.value)||7;render();};
     el('brScope').onchange=render;
+    el('brViewDate').onclick=()=>{viewMode='date';render();};
+    el('brViewPerson').onclick=()=>{viewMode='person';render();};
+    el('brCopy').onclick=copyOutstanding;
+    el('brGroupedView').addEventListener('click',event=>{const button=event.target.closest('[data-br-person]');if(!button)return;el('brPerson').value=button.dataset.brPerson;el('brScope').value='all';el('brSearch').value='';viewMode='date';render();});
     el('brPerson').onchange=()=>{if(el('brPerson').value){el('brScope').value='all';el('brSearch').value='';}render();};
     el('brHistoryAction').onchange=renderHistory;
     el('brHistorySearch').oninput=renderHistory;
@@ -186,6 +192,49 @@
         '<td><span class="br-status '+state+'">'+h(e.status)+'</span></td></tr>';
     }).join('')||'<tr><td colspan="7" class="br-empty">当前筛选下没有借出或还回记录</td></tr>';
   }
+  function groupOutstanding(rows){
+    const people=new Map();
+    rows.forEach(e=>{
+      const name=String(e.name||'').trim();
+      const key=name?'person:'+name.toLowerCase():'unknown';
+      const person=people.get(key)||{key,name:name||'借出人待核实',qty:0,oldest:e.date,days:0,count:0,pending:0,items:new Map()};
+      person.qty=amount(person.qty+e.remaining);
+      person.count++;
+      if(e.date<person.oldest)person.oldest=e.date;
+      person.days=Math.max(person.days,e.days||0);
+      if(e.ambiguous)person.pending=amount(person.pending+e.remaining);
+      const itemKey=String(e.item_id||e.item_name||'');
+      const item=person.items.get(itemKey)||{name:e.item_name||'未命名酒水',qty:0,pending:0};
+      item.qty=amount(item.qty+e.remaining);
+      if(e.ambiguous)item.pending=amount(item.pending+e.remaining);
+      person.items.set(itemKey,item);
+      people.set(key,person);
+    });
+    return Array.from(people.values()).sort((a,b)=>a.oldest.localeCompare(b.oldest)||a.name.localeCompare(b.name,'zh-SG'));
+  }
+  async function copyOutstanding(){
+    const groups=groupOutstanding(copyRows);
+    if(!groups.length)return;
+    const scopeLabel=el('brScope').selectedOptions[0]?.textContent||'当前筛选';
+    const lines=['未还酒水清单｜'+todayInSingapore(),'范围：'+scopeLabel+'（当前人员及搜索筛选）',''];
+    groups.forEach(p=>{
+      lines.push(p.name+'｜未还 '+p.qty+'（原记录单位）');
+      p.items.forEach(i=>lines.push('  '+i.name+' × '+i.qty+(i.pending?'（待核实 '+i.pending+'）':'')));
+      lines.push('最早借出：'+p.oldest+'','');
+    });
+    lines.push('合计：'+amount(groups.reduce((v,p)=>v+p.qty,0))+'（原记录单位）');
+    const value=lines.join('\n');
+    try{
+      if(!navigator.clipboard?.writeText)throw Error('Clipboard unavailable');
+      await navigator.clipboard.writeText(value);
+      el('brCopyStatus').textContent='已复制';
+    }catch(err){
+      const field=document.createElement('textarea');field.value=value;field.style.position='fixed';field.style.left='-9999px';document.body.appendChild(field);field.select();field.setSelectionRange(0,value.length);
+      let copied=false;try{copied=document.execCommand('copy');}catch(e){}field.remove();
+      if(copied)el('brCopyStatus').textContent='已复制';
+      else window.prompt('请手动复制以下清单：',value);
+    }
+  }
   function render(){
     const body=el('brBody');
     if(!body)return;
@@ -243,7 +292,18 @@
       if(scope==='unmatched'&&!e.ambiguous)return false;
       return !keyword||[e.name,e.note,e.item_name,e.location,e.date].join(' ').toLowerCase().includes(keyword);
     }).sort((a,b)=>a.date.localeCompare(b.date)||Number(a.id)-Number(b.id));
-    el('brCount').textContent='显示 '+rows.length+' 笔｜提醒门槛：超过'+threshold+'天';
+    copyRows=rows;
+    el('brCopy').disabled=!rows.length;
+    el('brCopyStatus').textContent='';
+    const grouped=viewMode==='person';
+    el('brViewDate').setAttribute('aria-pressed',String(!grouped));
+    el('brViewPerson').setAttribute('aria-pressed',String(grouped));
+    el('brDateView').hidden=grouped;
+    const groupView=el('brGroupedView');
+    groupView.hidden=!grouped;
+    const groups=groupOutstanding(rows);
+    groupView.innerHTML=grouped?groups.map(p=>'<div class="br-group-card"><div class="br-group-head"><div><b>'+h(p.name)+'</b><div class="br-note">最早借出：'+h(p.oldest)+' · '+p.days+'天前 · '+p.count+'笔</div></div><div><b class="br-person-remaining">未还 '+p.qty+'</b> <button type="button" class="secondary" data-br-person="'+h(p.key)+'">查看明细</button></div></div><div class="br-group-items">'+Array.from(p.items.values()).map(i=>'<div><span>'+h(i.name)+(i.pending?' <small>待核实 '+i.pending+'</small>':'')+'</span><b>'+i.qty+'</b></div>').join('')+'</div></div>').join('')||'<p class="br-empty">当前筛选下没有未还记录</p>':'';
+    el('brCount').textContent='显示 '+rows.length+' 笔'+(grouped?'／'+groups.length+' 人':'')+'｜提醒门槛：超过'+threshold+'天';
     body.innerHTML=rows.map(e=>{
       const pending=e.ambiguous;
       const flag=pending?'<span class="br-status br-unconfirmed">归还待核实</span>'
@@ -266,6 +326,7 @@
       '#borrowReminders .br-status{display:inline-block;font-size:12px;padding:4px 8px;font-weight:700;border-radius:999px;white-space:nowrap}#borrowReminders .br-overdue{background:#fff0e8;color:#b54708}#borrowReminders .br-unconfirmed{background:#fff3d8;color:#9a6800}#borrowReminders .br-normal{background:#e9f5f0;color:#087f5b}#borrowReminders .br-empty{text-align:center;color:#667085;padding:20px}#borrowReminders td button{white-space:nowrap;padding:6px 9px;font-size:12px}'+
       '#borrowReminders .br-person-summary{margin:0 0 16px;padding:14px;border:1px solid #e2e8f0;border-radius:10px;background:#f8fafc}#borrowReminders .br-person-summary[hidden]{display:none}#borrowReminders .br-person-head{display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap}#borrowReminders .br-person-head strong{display:block;font-size:28px;color:#172033;margin:5px 0}#borrowReminders .br-person-head strong span,#borrowReminders .br-person-summary small,#borrowReminders .br-person-head>span{font-size:12px;color:#667085}#borrowReminders .br-person-items{display:grid;grid-template-columns:repeat(auto-fit,minmax(180px,1fr));gap:8px;margin:10px 0}#borrowReminders .br-person-items>div{display:flex;justify-content:space-between;gap:10px;background:#fff;border:1px solid #e2e8f0;border-radius:8px;padding:9px 10px}'+
       '#borrowReminders .br-person-totals{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;margin:12px 0}#borrowReminders .br-person-totals>div{background:#fff;border:1px solid #e2e8f0;border-radius:8px;padding:10px}#borrowReminders .br-person-totals strong{display:block;font-size:25px;margin-top:5px}#borrowReminders .br-person-returned{color:#087f5b}#borrowReminders .br-person-remaining{color:#b54708}#borrowReminders .br-person-table{overflow:auto;margin-bottom:10px}#borrowReminders .br-person-table table{min-width:350px}#borrowReminders .br-person-table th{position:static}#borrowReminders .br-person-table td:not(:first-child),#borrowReminders .br-person-table th:not(:first-child){text-align:right}#borrowReminders .br-person-table tfoot{background:#fff}'+
+      '#borrowReminders .br-view-tools{display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:10px;margin:0 0 14px}#borrowReminders .br-view-switch{display:flex;gap:6px}#borrowReminders .br-view-switch button[aria-pressed="true"]{background:#172033;color:#fff}#borrowReminders #brCopyStatus{margin-left:8px}#borrowReminders #brDateView[hidden],#borrowReminders #brGroupedView[hidden]{display:none}#borrowReminders .br-group-card{border:1px solid #e2e8f0;border-radius:10px;padding:12px;margin-bottom:10px}#borrowReminders .br-group-head{display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap}#borrowReminders .br-group-head button{padding:6px 9px;font-size:12px}#borrowReminders .br-group-items{display:grid;grid-template-columns:repeat(auto-fit,minmax(180px,1fr));gap:8px;margin-top:10px}#borrowReminders .br-group-items>div{display:flex;justify-content:space-between;gap:8px;background:#f8fafc;border-radius:6px;padding:8px}#borrowReminders .br-group-items small{color:#9a6800;font-size:11px}'+
       '@media(max-width:780px){#borrowReminders .br-stats{grid-template-columns:1fr 1fr}#borrowReminders .br-filter{grid-template-columns:1fr 1fr}#borrowReminders .br-filter label:nth-child(4){grid-column:1/-1}}';
     document.head.appendChild(sheet);
   }
