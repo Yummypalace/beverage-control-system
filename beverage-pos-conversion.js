@@ -232,18 +232,47 @@
     if(!confirm('确认转换？\nPOS 开成的饮料库存 +'+qty+'，实际喝的饮料库存 −'+qty+'。\n原出库记录保留，月结仍按照 POS 开单品项计算。'))return;
     saving=true;$('beverageConversionSave').disabled=true;
     try{
+      // Verify the carry-forward balance around this atomic conversion.
+      // Never run an extra stock adjustment: the database RPC already applies
+      // the two real-time stock deltas and writes the historical log once.
+      const wrongLocation=$('beverageConversionWrongLocation').value;
+      const actualLocation=$('beverageConversionActualLocation').value;
+      const {data:beforeItems,error:beforeError}=await sb.from('inventory_items')
+        .select('id,fridge_quantity,warehouse_quantity').in('id',[from,to]);
+      if(beforeError)throw beforeError;
+      if(!beforeItems||beforeItems.length!==2)throw new Error('饮料库存资料不完整，未执行转换');
+      const before=new Map(beforeItems.map(row=>[String(row.id),row]));
       const {error}=await sb.rpc('add_beverage_pos_conversion',{
         p_pos_item:from,p_actual_item:to,p_qty:qty,p_operation_date:date,p_note:note,
         p_wrong_location:$('beverageConversionWrongLocation').value,
         p_actual_location:$('beverageConversionActualLocation').value
       });
       if(error)throw error;
-      alert('转换已保存。已加回 POS 误扣饮料，扣减实际饮用饮料；月结仍按照原 POS 开单品项计算。');
+      // Read both stock balances back after the database transaction commits.
+      // A successful conversion MUST already include its effect in all later months.
+      const {data:afterItems,error:afterError}=await sb.from('inventory_items')
+        .select('id,fridge_quantity,warehouse_quantity').in('id',[from,to]);
+      const after=new Map((afterItems||[]).map(row=>[String(row.id),row]));
+      function stockAt(row,location){
+        return Number(row?.[location==='warehouse'?'warehouse_quantity':'fridge_quantity']||0);
+      }
+      const tolerance=0.000001;
+      const verified=!afterError&&after.size===2&&
+        Math.abs(stockAt(after.get(from),wrongLocation)-stockAt(before.get(from),wrongLocation)-qty)<tolerance&&
+        Math.abs(stockAt(after.get(to),actualLocation)-stockAt(before.get(to),actualLocation)+qty)<tolerance;
+      // Keep the confirmation accurate: the conversion may be committed even
+      // when follow-up verification encounters a network error.
       if(typeof loadAll==='function')await loadAll();
       $('beverageConversionDialog').close();
       if($('beverageConversionRecords')?.style.display!=='none')await fetchHistory();
       if(typeof window.refreshMonthlyReconciliation==='function')window.refreshMonthlyReconciliation();
       if(typeof window.loadMonthlyReconciliation==='function')window.loadMonthlyReconciliation();
+      if(typeof window.refreshMonthlyStocktake==='function')window.refreshMonthlyStocktake();
+      if(verified){
+        alert('饮料转换已保存并核对：两款饮料的实时库存已正确加减，后续月份自动承接转换后的结存。POS 品项不变，也不会重复转换。');
+      }else{
+        alert('饮料转换已保存，但保存后库存核对未通过或无法读取。请刷新查看库存；系统不会自动再加减一次，避免重复转换。');
+      }
     }catch(e){
       const message=String(e.message||e);
       if(/could not find the function|schema cache/i.test(message)){
