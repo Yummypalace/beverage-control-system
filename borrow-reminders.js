@@ -121,7 +121,7 @@
         const qty=n(r.quantity);
         const returned=loan?n(loan.returned):0;
         const remaining=amount(Math.max(0,qty-returned));
-        const status=r.action==='RETURN'?'已登记还回（核对原借出）':
+        const status=r.action==='RETURN'?'已登记还回':
           !match.borrowerName(r)?'借出人待核实':loan?.status==='待核实'?'归还待核实':
           remaining<=0.000001?'已还':returned>0?'部分已还':'未还';
         return {id:r.id,date:match.dateOf(r),action:r.action,item_name:r.item_name,
