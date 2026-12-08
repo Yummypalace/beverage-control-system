@@ -158,6 +158,9 @@
 
         document.getElementById('stockDialog').close();
         await loadAll();
+        if((action==='BORROW'||action==='RETURN')&&typeof window.refreshBorrowReminders==='function'){
+          window.refreshBorrowReminders();
+        }
       }finally{
         if(btn){btn.disabled=false;btn.textContent='确认';}
       }
