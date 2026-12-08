@@ -267,7 +267,11 @@
       if($('beverageConversionRecords')?.style.display!=='none')await fetchHistory();
       if(typeof window.refreshMonthlyReconciliation==='function')window.refreshMonthlyReconciliation();
       if(typeof window.loadMonthlyReconciliation==='function')window.loadMonthlyReconciliation();
-      if(typeof window.refreshMonthlyStocktake==='function')window.refreshMonthlyStocktake();
+      // The stocktake page has a separate refresh hook; historical snapshots
+      // remain immutable and the next month takes its opening from prior closing.
+      if($('stocktakeAdjust')?.style.display!=='none'&&typeof window.refreshStocktakeAdjust==='function'){
+        window.refreshStocktakeAdjust();
+      }
       if(verified){
         alert('饮料转换已保存并核对：两款饮料的实时库存已正确加减，后续月份自动承接转换后的结存。POS 品项不变，也不会重复转换。');
       }else{
