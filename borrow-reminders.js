@@ -67,7 +67,7 @@
     if(!link){
       link=document.createElement('a');
       link.href='#'+PAGE;
-      link.innerHTML='<span class="side-icon">⏰</span><span class="side-label">未还提醒</span><span id="brNavCount" class="br-nav-count" style="display:none"></span>';
+      link.innerHTML='<span class="side-icon">⏰</span><span class="side-label">借出／还回管理</span><span id="brNavCount" class="br-nav-count" style="display:none"></span>';
       nav.appendChild(link);
     }
     // A showPage wrapper is necessary because the older navigation has hard-coded pages.
