@@ -155,6 +155,12 @@
     return loans;
   }
 
+  // Share the SAME loan/return pairing logic with the independent reminder page.
+  // Do not create another matcher: both pages must agree which loans are still open.
+  window.BeverageBorrowingMatch={
+    borrowingStatus,borrowerName,parseNote,dateOf
+  };
+
   function wait(){
     if(typeof sb==='undefined'||typeof showPage!=='function'||!document.querySelector('.side-nav')||!document.querySelector('.content-area')){setTimeout(wait,150);return;}
     install();
