@@ -193,7 +193,7 @@
       if(scope==='attention'&&!(e.days>threshold||e.ambiguous))return false;
       if(scope==='unmatched'&&!e.ambiguous)return false;
       return !keyword||[e.name,e.note,e.item_name,e.location,e.date].join(' ').toLowerCase().includes(keyword);
-    }).sort((a,b)=>Number(b.ambiguous)-Number(a.ambiguous)||b.days-a.days||a.date.localeCompare(b.date));
+    }).sort((a,b)=>a.date.localeCompare(b.date)||Number(a.id)-Number(b.id));
     el('brCount').textContent='显示 '+rows.length+' 笔｜提醒门槛：超过'+threshold+'天';
     body.innerHTML=rows.map(e=>{
       const pending=e.ambiguous;
