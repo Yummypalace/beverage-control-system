@@ -241,14 +241,16 @@
     const today=todayInSingapore();
     const all=entries.map(e=>({...e,days:ageDays(e.date,today)}));
     const picker=el('brPerson');
-    const previous=picker.value;
+    const previous=viewMode==='person'?'':picker.value;
     const personKey=e=>String(e.name||'').trim().toLowerCase();
     const people=new Map();
     const borrowedHistory=historyEntries.filter(e=>e.action==='BORROW');
     borrowedHistory.forEach(e=>{const key=personKey(e);if(key&&!people.has(key))people.set(key,String(e.name).trim());});
     picker.innerHTML='<option value="">全部人员</option>'+Array.from(people.entries()).sort((a,b)=>a[1].localeCompare(b[1],'zh-SG',{sensitivity:'base'})).map(([key,name])=>'<option value="'+h('person:'+key)+'">'+h(name)+'</option>').join('')+(borrowedHistory.some(e=>!personKey(e))?'<option value="unknown">借出人待核实</option>':'');
     if(Array.from(picker.options).some(o=>o.value===previous))picker.value=previous;
-    const selected=picker.value;
+    if(viewMode==='person')picker.value='';
+    const selected=viewMode==='person'?'':picker.value;
+    picker.disabled=viewMode==='person';
     const matchesPerson=e=>!selected||(selected==='unknown'?!personKey(e):selected==='person:'+personKey(e));
     const personal=all.filter(matchesPerson);
     const summary=el('brPersonSummary');
@@ -285,8 +287,11 @@
       navCount.style.display=urgent.length?'inline-flex':'none';
       navCount.title='需跟进 '+urgent.length+' 笔（超过'+threshold+'天或待核实）';
     }
-    const scope=el('brScope').value;
-    const keyword=el('brSearch').value.trim().toLowerCase();
+    const scope=viewMode==='person'?'all':el('brScope').value;
+    const keyword=viewMode==='person'?'':el('brSearch').value.trim().toLowerCase();
+    if(viewMode==='person'){el('brScope').value='all';el('brSearch').value='';}
+    el('brScope').disabled=viewMode==='person';
+    el('brSearch').disabled=viewMode==='person';
     const rows=personal.filter(e=>{
       if(scope==='attention'&&!(e.days>threshold||e.ambiguous))return false;
       if(scope==='unmatched'&&!e.ambiguous)return false;
@@ -301,7 +306,7 @@
     el('brDateView').hidden=grouped;
     const groupView=el('brGroupedView');
     groupView.hidden=!grouped;
-    const groups=groupOutstanding(rows);
+    const groups=groupOutstanding(grouped?all:rows);
     groupView.innerHTML=grouped?groups.map(p=>'<div class="br-group-card"><div class="br-group-head"><div><b>'+h(p.name)+'</b><div class="br-note">最早借出：'+h(p.oldest)+' · '+p.days+'天前 · '+p.count+'笔</div></div><div><b class="br-person-remaining">未还 '+p.qty+'</b> <button type="button" class="secondary" data-br-person="'+h(p.key)+'">查看明细</button></div></div><div class="br-group-items">'+Array.from(p.items.values()).map(i=>'<div><span>'+h(i.name)+(i.pending?' <small>待核实 '+i.pending+'</small>':'')+'</span><b>'+i.qty+'</b></div>').join('')+'</div></div>').join('')||'<p class="br-empty">当前筛选下没有未还记录</p>':'';
     el('brCount').textContent='显示 '+rows.length+' 笔'+(grouped?'／'+groups.length+' 人':'')+'｜提醒门槛：超过'+threshold+'天';
     body.innerHTML=rows.map(e=>{
