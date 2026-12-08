@@ -95,17 +95,45 @@
           <h3 style="margin:0">全部转换明细</h3><span id="beverageHistoryCount" class="hint">读取中...</span>
         </div>
         <div class="tablewrap" style="max-height:70vh;overflow:auto;margin-top:12px">
-          <table style="min-width:1050px;width:100%">
+          <table class="bc-history-table">
             <thead><tr>
-              <th>转换日期</th><th>POS 开成（加回库存）</th>
-              <th>实际喝了（扣库存）</th><th>数量</th>
-              <th>库存调整</th><th>加回位置 / 扣减位置</th><th>备注</th><th>操作人</th><th>记录时间</th><th>状态 / 操作</th>
+              <th>转换日期</th><th>POS 开成 <small>加回库存</small></th>
+              <th class="bc-arrow-head" aria-label="转换方向"></th><th>实际喝了 <small>扣减库存</small></th><th class="bc-qty">数量</th>
+              <th>备注</th><th>操作记录</th><th>操作</th>
             </tr></thead>
-            <tbody id="beverageHistoryBody"><tr><td colspan="10">读取中...</td></tr></tbody>
+            <tbody id="beverageHistoryBody"><tr><td colspan="8">读取中...</td></tr></tbody>
           </table>
         </div>
       </div>`;
     host.appendChild(panel);
+    const style=document.createElement('style');
+    style.id='bcHistoryStyle';
+    style.textContent=`
+      #beverageConversionRecords .bc-history-table{width:100%;min-width:960px;table-layout:auto;border-collapse:separate;border-spacing:0}
+      #beverageConversionRecords .bc-history-table th{white-space:nowrap;padding:13px 12px;font-size:13px;background:#f5f7fa;vertical-align:middle}
+      #beverageConversionRecords .bc-history-table th:first-child{border-radius:8px 0 0 0}
+      #beverageConversionRecords .bc-history-table th:last-child{border-radius:0 8px 0 0}
+      #beverageConversionRecords .bc-history-table th small{display:block;font-size:11px;font-weight:400;color:#667085;margin-top:4px}
+      #beverageConversionRecords .bc-history-table td{padding:15px 12px;vertical-align:middle;border-bottom:1px solid #e9edf2}
+      #beverageConversionRecords .bc-history-table tr:hover td{background:#fafbfc}
+      #beverageConversionRecords .bc-date{white-space:nowrap;font-variant-numeric:tabular-nums}
+      #beverageConversionRecords .bc-product{min-width:140px}
+      #beverageConversionRecords .bc-name{display:block;font-weight:600;line-height:1.45;overflow-wrap:anywhere}
+      #beverageConversionRecords .bc-stock-line{display:flex;align-items:center;gap:7px;margin-top:6px;white-space:nowrap}
+      #beverageConversionRecords .bc-delta{display:inline-flex;align-items:center;border-radius:6px;font-weight:700;font-size:13px;line-height:1.3;padding:4px 8px;font-variant-numeric:tabular-nums}
+      #beverageConversionRecords .bc-plus{color:#087f5b;background:#e6f5ed}
+      #beverageConversionRecords .bc-minus{color:#b42318;background:#fcebea}
+      #beverageConversionRecords .bc-location{font-size:12px;color:#667085}
+      #beverageConversionRecords .bc-arrow,#beverageConversionRecords .bc-arrow-head{text-align:center;width:28px;padding-left:3px!important;padding-right:3px!important}
+      #beverageConversionRecords .bc-arrow{color:#98a2b3;font-size:19px}
+      #beverageConversionRecords .bc-qty{text-align:center;white-space:nowrap;font-variant-numeric:tabular-nums}
+      #beverageConversionRecords .bc-note{white-space:normal;overflow-wrap:anywhere;min-width:65px;max-width:210px;color:#475467}
+      #beverageConversionRecords .bc-operator{display:block;font-size:12px;line-height:1.5;overflow-wrap:anywhere;max-width:220px}
+      #beverageConversionRecords .bc-time{display:block;margin-top:5px;font-size:11px;line-height:1.4;color:#667085;white-space:nowrap}
+      #beverageConversionRecords .bc-reverse{white-space:nowrap;color:#b42318;background:transparent;border:1px solid #e5c5c3;border-radius:7px;padding:7px 11px;font-size:12px}
+      #beverageConversionRecords .bc-reverse:hover{background:#fcebea}
+    `;
+    document.head.appendChild(style);
     const a=document.createElement('a');
     a.href='#beverageConversionRecords';
     a.innerHTML='<span class="side-icon">⇄</span><span class="side-label">饮料转换记录</span>';
@@ -171,7 +199,7 @@
       renderHistory();
     }catch(e){
       $('beverageHistoryCount').textContent='读取失败';
-      $('beverageHistoryBody').innerHTML='<tr><td colspan="10">加载失败：'+safe(e.message||e)+'</td></tr>';
+      $('beverageHistoryBody').innerHTML='<tr><td colspan="8">加载失败：'+safe(e.message||e)+'</td></tr>';
     }finally{fetching=false;}
   }
   function renderHistory(){
@@ -191,19 +219,18 @@
       const original=names.get(String(r.pos_item_id))||'未知饮料';
       const actual=names.get(String(r.actual_item_id))||'未知饮料';
       const qty=Number(r.quantity);
-      const timestamp=r.created_at?new Date(r.created_at).toLocaleString('zh-SG',{timeZone:'Asia/Singapore',hour12:false}):'—';
+      const timestamp=r.created_at?new Intl.DateTimeFormat('en-GB',{timeZone:'Asia/Singapore',year:'numeric',month:'2-digit',day:'2-digit',hour:'2-digit',minute:'2-digit',hourCycle:'h23'}).format(new Date(r.created_at)):'—';
+      const location=value=>value==='fridge'?'冰箱':value==='warehouse'?'仓库':'—';
       return '<tr>'+
-        '<td>'+safe(r.operation_date)+'</td>'+
-        '<td>'+safe(original)+'</td>'+
-        '<td>'+safe(actual)+'</td>'+
-        '<td>'+safe(qty)+'</td>'+
-        '<td style="white-space:nowrap">'+safe(original)+' +'+safe(qty)+'，'+safe(actual)+' −'+safe(qty)+'</td>'+ 
-        '<td>'+safe(r.wrong_location==='fridge'?'冰箱':r.wrong_location==='warehouse'?'仓库':'—')+' / '+safe(r.actual_location==='fridge'?'冰箱':r.actual_location==='warehouse'?'仓库':'—')+'</td>'+ 
-        '<td style="white-space:normal;min-width:180px">'+safe(r.note||'—')+'</td>'+
-        '<td>'+safe(r.created_by||'—')+'</td>'+
-        '<td>'+safe(timestamp)+'</td>'+
-        '<td><button type="button" class="secondary" data-reverse-conversion="'+Number(r.id)+'" style="white-space:nowrap">撤销</button></td></tr>';
-    }).join('')||'<tr><td colspan="10" style="text-align:center;padding:20px">暂无符合条件的饮料转换记录</td></tr>';
+        '<td class="bc-date">'+safe(r.operation_date)+'</td>'+
+        '<td class="bc-product"><span class="bc-name">'+safe(original)+'</span><span class="bc-stock-line"><span class="bc-delta bc-plus">+'+safe(qty)+'</span><span class="bc-location">'+safe(location(r.wrong_location))+'</span></span></td>'+
+        '<td class="bc-arrow" aria-label="转换至">→</td>'+
+        '<td class="bc-product"><span class="bc-name">'+safe(actual)+'</span><span class="bc-stock-line"><span class="bc-delta bc-minus">−'+safe(qty)+'</span><span class="bc-location">'+safe(location(r.actual_location))+'</span></span></td>'+
+        '<td class="bc-qty">'+safe(qty)+'</td>'+
+        '<td class="bc-note">'+safe(r.note||'—')+'</td>'+
+        '<td><span class="bc-operator">'+safe(r.created_by||'—')+'</span><span class="bc-time">'+safe(timestamp)+'</span></td>'+
+        '<td><button type="button" class="secondary bc-reverse" data-reverse-conversion="'+Number(r.id)+'">撤销</button></td></tr>';
+    }).join('')||'<tr><td colspan="8" style="text-align:center;padding:20px">暂无符合条件的饮料转换记录</td></tr>';
   }
   async function reverseConversion(id){
     if(saving||!Number.isSafeInteger(id)||id<=0)return;
