@@ -3,6 +3,7 @@
   'use strict';
   let installed=false;
   let entries=[];
+  let historyEntries=[];
   let loadSequence=0;
   let loading=false;
   let threshold=7;
@@ -27,15 +28,18 @@
     section.className='panel-anchor';
     section.style.display='none';
     section.innerHTML=
-      '<div class="br-head"><div><h2>未还提醒</h2><p>专门追踪还未归还的借出酒水。原始借出及还回备注仍保留在「出入库备注」。</p></div><button type="button" id="brRefresh" class="secondary">刷新记录</button></div>'+
+      '<div class="br-head"><div><h2>借出／还回管理</h2><p>先查看全部借出及还回流水，再跟进尚未归还的酒水；匹配不明确的记录会提示待核实。</p></div><button type="button" id="brRefresh" class="secondary">刷新记录</button></div>'+
+      '<div class="card br-list br-history"><div class="br-list-head"><h3>全部借出／还回记录</h3><span id="brHistoryCount" class="hint"></span></div><div class="br-history-tools"><label>操作<select id="brHistoryAction"><option value="all">全部</option><option value="BORROW">只看借出</option><option value="RETURN">只看还回</option></select></label><label>搜索<input type="search" id="brHistorySearch" placeholder="饮料／人员／备注"></label></div><div class="tablewrap"><table><thead><tr><th>日期</th><th>操作</th><th>借出人／还回人及备注</th><th>酒水</th><th>位置</th><th>数量</th><th>归还状态</th></tr></thead><tbody id="brHistoryBody"><tr><td colspan="7">正在读取…</td></tr></tbody></table></div></div>'+ 
       '<div class="br-stats"><div class="card"><span>尚未还清</span><strong id="brOpenCount">—</strong><small>笔借出记录</small></div><div class="card"><span>超过提醒天数</span><strong id="brOldCount">—</strong><small>笔需要跟进</small></div><div class="card"><span>尚未归还数量</span><strong id="brOutstandingQty">—</strong><small>合计瓶／记录单位</small></div></div>'+
       '<div class="card br-filter"><label>提醒门槛<select id="brThreshold"><option value="3">超过3天</option><option value="7" selected>超过7天</option><option value="14">超过14天</option><option value="30">超过30天</option></select></label><label>查看<select id="brScope"><option value="attention">需要跟进</option><option value="all">全部未还</option><option value="unmatched">待核实</option></select></label><label>搜索<input type="search" id="brSearch" placeholder="借出人／饮料／备注"></label><div class="br-filter-hint">提醒天数从借出日期计算，不等于约定归还期限。归还情况按借还记录自动匹配。</div></div>'+
-      '<div class="card br-list"><div class="br-list-head"><h3>未还明细</h3><span id="brCount" class="hint"></span></div><div class="tablewrap"><table><thead><tr><th>借出日期</th><th>已借天数</th><th>借出人／备注</th><th>酒水</th><th>位置</th><th>借出</th><th>已还</th><th>未还</th><th>情况</th><th>操作</th></tr></thead><tbody id="brBody"><tr><td colspan="10">正在读取…</td></tr></tbody></table></div></div>'+
+      '<div class="card br-list"><div class="br-list-head"><h3>未还提醒</h3><span id="brCount" class="hint"></span></div><div class="tablewrap"><table><thead><tr><th>借出日期</th><th>已借天数</th><th>借出人／备注</th><th>酒水</th><th>位置</th><th>借出</th><th>已还</th><th>未还</th><th>情况</th><th>操作</th></tr></thead><tbody id="brBody"><tr><td colspan="10">正在读取…</td></tr></tbody></table></div></div>'+
       '<p class="br-foot">仅供跟进提醒：本页面不会改变库存、出库、还回或月结。确认已经归还的酒，请通过原来的「还回」功能登记，系统才会自动减少未还数量。</p>';
     document.querySelector('.content-area').appendChild(section);
     el('brRefresh').onclick=load;
     el('brThreshold').onchange=event=>{threshold=Number(event.target.value)||7;render();};
     el('brScope').onchange=render;
+    el('brHistoryAction').onchange=renderHistory;
+    el('brHistorySearch').oninput=renderHistory;
     el('brSearch').oninput=render;
     el('brBody').addEventListener('click',event=>{
       const button=event.target.closest('[data-br-notes]');
@@ -110,7 +114,21 @@
       if(id!==loadSequence)return;
       const match=window.BeverageBorrowingMatch;
       const loans=match.borrowingStatus(logs);
-      entries=logs.filter(r=>r.action==='BORROW'&&!r.correction_ref).map(r=>{
+      const activeLogs=logs.filter(r=>!r.correction_ref);
+      historyEntries=activeLogs.map(r=>{
+        const parsed=match.parseNote(r);
+        const loan=r.action==='BORROW'?loans.get(String(r.id)):null;
+        const qty=n(r.quantity);
+        const returned=loan?n(loan.returned):0;
+        const remaining=amount(Math.max(0,qty-returned));
+        const status=r.action==='RETURN'?'已登记还回（核对原借出）':
+          !match.borrowerName(r)?'借出人待核实':loan?.status==='待核实'?'归还待核实':
+          remaining<=0.000001?'已还':returned>0?'部分已还':'未还';
+        return {id:r.id,date:match.dateOf(r),action:r.action,item_name:r.item_name,
+          name:match.borrowerName(r),note:parsed.note,location:parsed.location,
+          quantity:qty,status,returned,remaining};
+      });
+      entries=activeLogs.filter(r=>r.action==='BORROW').map(r=>{
         const loan=loans.get(String(r.id));
         const borrowed=n(r.quantity),returned=loan?n(loan.returned):0;
         const note=match.parseNote(r);
@@ -122,11 +140,35 @@
         };
       }).filter(x=>x.remaining>0.000001);
       render();
+      renderHistory();
     }catch(err){
       if(count)count.textContent='读取失败，请重试';
       const body=el('brBody');
       if(body)body.innerHTML='<tr><td colspan="10">读取失败：'+h(err.message||err)+'</td></tr>';
+      const historyBody=el('brHistoryBody');
+      if(historyBody)historyBody.innerHTML='<tr><td colspan="7">读取失败：'+h(err.message||err)+'</td></tr>';
     }finally{loading=false;}
+  }
+  function renderHistory(){
+    const body=el('brHistoryBody');
+    if(!body)return;
+    const type=el('brHistoryAction')?.value||'all';
+    const keyword=(el('brHistorySearch')?.value||'').trim().toLowerCase();
+    const rows=historyEntries.filter(e=>
+      (type==='all'||e.action===type)&&
+      (!keyword||[e.name,e.note,e.item_name,e.location,e.date].join(' ').toLowerCase().includes(keyword))
+    ).sort((a,b)=>b.date.localeCompare(a.date)||Number(b.id)-Number(a.id));
+    el('brHistoryCount').textContent='显示 '+rows.length+' 条｜借出 '+historyEntries.filter(e=>e.action==='BORROW').length+
+      ' 条／还回 '+historyEntries.filter(e=>e.action==='RETURN').length+' 条';
+    body.innerHTML=rows.map(e=>{
+      const state=e.status==='已还'?'br-normal':e.status.includes('待核实')?'br-unconfirmed':
+        e.action==='RETURN'?'br-normal':'br-overdue';
+      const person=e.name||'人员待核实';
+      return '<tr><td>'+h(e.date)+'</td><td><b>'+ (e.action==='BORROW'?'借出':'还回')+'</b></td>'+
+        '<td><b>'+h(person)+'</b><div class="br-note">'+h(e.note||'—')+'</div></td>'+
+        '<td>'+h(e.item_name)+'</td><td>'+h(e.location||'—')+'</td><td>'+e.quantity+'</td>'+
+        '<td><span class="br-status '+state+'">'+h(e.status)+'</span></td></tr>';
+    }).join('')||'<tr><td colspan="7" class="br-empty">当前筛选下没有借出或还回记录</td></tr>';
   }
   function render(){
     const body=el('brBody');
@@ -168,6 +210,7 @@
     sheet.textContent=
       '.side-nav a[href="#borrowReminders"]{order:38}.br-nav-count{background:#bc4d23;color:#fff;font-size:11px;font-weight:700;border-radius:12px;padding:2px 7px;margin-left:auto;align-items:center;justify-content:center;min-width:24px}'+
       '#borrowReminders{padding-bottom:30px}#borrowReminders .br-head{display:flex;justify-content:space-between;align-items:start;gap:12px;margin-bottom:14px}#borrowReminders h2{font-size:23px;margin:0 0 6px}#borrowReminders .br-head p,#borrowReminders .br-foot{color:#667085;font-size:13px;line-height:1.6;margin:0}#borrowReminders .br-foot{margin:12px 2px}'+
+      '#borrowReminders .br-history{margin-bottom:14px}#borrowReminders .br-history-tools{display:flex;flex-wrap:wrap;gap:12px;margin-bottom:12px}#borrowReminders .br-history-tools label{display:flex;align-items:center;gap:8px;font-size:12px;color:#667085}#borrowReminders .br-history-tools input{min-width:210px}#borrowReminders .br-history .tablewrap{max-height:50vh}'+
       '#borrowReminders .br-stats{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px;margin-bottom:12px}#borrowReminders .br-stats .card{padding:14px}#borrowReminders .br-stats span,#borrowReminders .br-stats small{display:block;color:#667085;font-size:12px}#borrowReminders .br-stats strong{display:block;color:#172033;font-size:28px;margin:6px 0}'+
       '#borrowReminders .br-filter{display:grid;grid-template-columns:160px 160px minmax(180px,1fr);align-items:end;gap:12px;margin-bottom:12px;background:#f8fafc}#borrowReminders .br-filter label{color:#667085;font-size:12px;font-weight:600;display:flex;flex-direction:column;gap:6px}#borrowReminders .br-filter input,#borrowReminders .br-filter select{width:100%}#borrowReminders .br-filter-hint{grid-column:1/-1;color:#667085;font-size:12px}'+
       '#borrowReminders .br-list{padding:14px}#borrowReminders .br-list-head{display:flex;align-items:center;justify-content:space-between;gap:12px}#borrowReminders .br-list-head h3{font-size:17px;margin:0 0 12px}#borrowReminders .tablewrap{max-height:65vh;overflow:auto}#borrowReminders table{min-width:1040px;width:100%}#borrowReminders th{position:sticky;top:0;background:#f8fafc;z-index:2}#borrowReminders td,#borrowReminders th{padding:11px 9px}#borrowReminders .br-note{font-size:12px;color:#667085;margin-top:5px;max-width:250px;white-space:normal;overflow-wrap:anywhere}'+
