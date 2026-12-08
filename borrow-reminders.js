@@ -140,7 +140,7 @@
         const status=r.action==='RETURN'?'已登记还回':
           !match.borrowerName(r)?'借出人待核实':loan?.status==='待核实'?'归还待核实':
           remaining<=0.000001?'已还':returned>0?'部分已还':'未还';
-        return {id:r.id,date:match.dateOf(r),action:r.action,item_name:r.item_name,
+        return {id:r.id,item_id:r.item_id,date:match.dateOf(r),action:r.action,item_name:r.item_name,
           name:match.borrowerName(r),note:parsed.note,location:parsed.location,
           quantity:qty,status,returned,remaining};
       });
@@ -195,25 +195,34 @@
     const previous=picker.value;
     const personKey=e=>String(e.name||'').trim().toLowerCase();
     const people=new Map();
-    all.forEach(e=>{const key=personKey(e);if(key&&!people.has(key))people.set(key,String(e.name).trim());});
-    picker.innerHTML='<option value="">全部人员</option>'+Array.from(people.entries()).sort((a,b)=>a[1].localeCompare(b[1],'zh-SG',{sensitivity:'base'})).map(([key,name])=>'<option value="'+h('person:'+key)+'">'+h(name)+'</option>').join('')+(all.some(e=>!personKey(e))?'<option value="unknown">借出人待核实</option>':'');
+    const borrowedHistory=historyEntries.filter(e=>e.action==='BORROW');
+    borrowedHistory.forEach(e=>{const key=personKey(e);if(key&&!people.has(key))people.set(key,String(e.name).trim());});
+    picker.innerHTML='<option value="">全部人员</option>'+Array.from(people.entries()).sort((a,b)=>a[1].localeCompare(b[1],'zh-SG',{sensitivity:'base'})).map(([key,name])=>'<option value="'+h('person:'+key)+'">'+h(name)+'</option>').join('')+(borrowedHistory.some(e=>!personKey(e))?'<option value="unknown">借出人待核实</option>':'');
     if(Array.from(picker.options).some(o=>o.value===previous))picker.value=previous;
     const selected=picker.value;
-    const personal=all.filter(e=>!selected||(selected==='unknown'?!personKey(e):selected==='person:'+personKey(e)));
+    const matchesPerson=e=>!selected||(selected==='unknown'?!personKey(e):selected==='person:'+personKey(e));
+    const personal=all.filter(matchesPerson);
     const summary=el('brPersonSummary');
     summary.hidden=!selected;
     if(selected){
+      const loans=borrowedHistory.filter(matchesPerson);
       const totals=new Map();
-      personal.forEach(e=>{
+      loans.forEach(e=>{
         const key=String(e.item_id||e.item_name||'');
-        const row=totals.get(key)||{name:e.item_name||'未命名酒水',qty:0,pending:0};
-        row.qty=amount(row.qty+e.remaining);
-        if(e.ambiguous)row.pending=amount(row.pending+e.remaining);
+        const row=totals.get(key)||{name:e.item_name||'未命名酒水',borrowed:0,returned:0,remaining:0,pending:0};
+        row.borrowed=amount(row.borrowed+e.quantity);
+        row.remaining=amount(row.remaining+e.remaining);
+        row.returned=amount(row.borrowed-row.remaining);
+        if(e.status.includes('待核实'))row.pending=amount(row.pending+e.remaining);
         totals.set(key,row);
       });
       const groups=Array.from(totals.values()).sort((a,b)=>a.name.localeCompare(b.name,'zh-SG'));
-      const qty=amount(personal.reduce((v,e)=>v+e.remaining,0));
-      summary.innerHTML='<div class="br-person-head"><div><small>'+h(picker.options[picker.selectedIndex].text)+' · 累计未还（含所有日期）</small><strong>'+qty+' <span>瓶／记录单位</span></strong></div><span>'+groups.length+' 种酒水 · '+personal.length+' 笔借出</span></div><div class="br-person-items">'+groups.map(g=>'<div><span>'+h(g.name)+(g.pending?' <small>含待核实 '+g.pending+'</small>':'')+'</span><b>'+g.qty+'</b></div>').join('')+'</div><small>按现有借还匹配结果汇总；待核实数量仍列入未还，不代表已确认欠酒。此汇总不受提醒天数或关键词限制。</small>';
+      const borrowed=amount(groups.reduce((v,e)=>v+e.borrowed,0));
+      const remaining=amount(groups.reduce((v,e)=>v+e.remaining,0));
+      const returned=amount(borrowed-remaining);
+      summary.innerHTML='<div class="br-person-head"><b>'+h(picker.options[picker.selectedIndex].text)+' · 累计借还汇总（含所有日期）</b><span>'+groups.length+' 种酒水 · '+loans.length+' 笔借出</span></div>'+
+        '<div class="br-person-totals"><div><small>总共借出</small><strong>'+borrowed+'</strong></div><div><small>已还</small><strong class="br-person-returned">'+returned+'</strong></div><div><small>未还</small><strong class="br-person-remaining">'+remaining+'</strong></div></div>'+
+        '<div class="br-person-table"><table><thead><tr><th>酒水</th><th>总共借出</th><th>已还</th><th>未还</th></tr></thead><tbody>'+groups.map(g=>'<tr><td>'+h(g.name)+(g.pending?' <small>含待核实 '+g.pending+'</small>':'')+'</td><td>'+g.borrowed+'</td><td class="br-person-returned">'+g.returned+'</td><td><b class="br-person-remaining">'+g.remaining+'</b></td></tr>').join('')+'</tbody><tfoot><tr><td><b>合计</b></td><td><b>'+borrowed+'</b></td><td><b>'+returned+'</b></td><td><b>'+remaining+'</b></td></tr></tfoot></table></div><small>单位为瓶／原记录单位。已还仅统计成功匹配的归还；待核实数量仍列入未还。汇总含已还清记录，不受提醒天数或关键词限制。</small>';
     }else summary.innerHTML='';
     const beyond=personal.filter(e=>e.days>threshold);
     const urgent=all.filter(e=>e.days>threshold||e.ambiguous);
@@ -256,6 +265,7 @@
       '#borrowReminders .br-list{padding:14px}#borrowReminders .br-list-head{display:flex;align-items:center;justify-content:space-between;gap:12px}#borrowReminders .br-list-head h3{font-size:17px;margin:0 0 12px}#borrowReminders .tablewrap{max-height:65vh;overflow:auto}#borrowReminders table{min-width:1040px;width:100%}#borrowReminders th{position:sticky;top:0;background:#f8fafc;z-index:2}#borrowReminders td,#borrowReminders th{padding:11px 9px}#borrowReminders .br-note{font-size:12px;color:#667085;margin-top:5px;max-width:250px;white-space:normal;overflow-wrap:anywhere}'+
       '#borrowReminders .br-status{display:inline-block;font-size:12px;padding:4px 8px;font-weight:700;border-radius:999px;white-space:nowrap}#borrowReminders .br-overdue{background:#fff0e8;color:#b54708}#borrowReminders .br-unconfirmed{background:#fff3d8;color:#9a6800}#borrowReminders .br-normal{background:#e9f5f0;color:#087f5b}#borrowReminders .br-empty{text-align:center;color:#667085;padding:20px}#borrowReminders td button{white-space:nowrap;padding:6px 9px;font-size:12px}'+
       '#borrowReminders .br-person-summary{margin:0 0 16px;padding:14px;border:1px solid #e2e8f0;border-radius:10px;background:#f8fafc}#borrowReminders .br-person-summary[hidden]{display:none}#borrowReminders .br-person-head{display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap}#borrowReminders .br-person-head strong{display:block;font-size:28px;color:#172033;margin:5px 0}#borrowReminders .br-person-head strong span,#borrowReminders .br-person-summary small,#borrowReminders .br-person-head>span{font-size:12px;color:#667085}#borrowReminders .br-person-items{display:grid;grid-template-columns:repeat(auto-fit,minmax(180px,1fr));gap:8px;margin:10px 0}#borrowReminders .br-person-items>div{display:flex;justify-content:space-between;gap:10px;background:#fff;border:1px solid #e2e8f0;border-radius:8px;padding:9px 10px}'+
+      '#borrowReminders .br-person-totals{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;margin:12px 0}#borrowReminders .br-person-totals>div{background:#fff;border:1px solid #e2e8f0;border-radius:8px;padding:10px}#borrowReminders .br-person-totals strong{display:block;font-size:25px;margin-top:5px}#borrowReminders .br-person-returned{color:#087f5b}#borrowReminders .br-person-remaining{color:#b54708}#borrowReminders .br-person-table{overflow:auto;margin-bottom:10px}#borrowReminders .br-person-table table{min-width:350px}#borrowReminders .br-person-table th{position:static}#borrowReminders .br-person-table td:not(:first-child),#borrowReminders .br-person-table th:not(:first-child){text-align:right}#borrowReminders .br-person-table tfoot{background:#fff}'+
       '@media(max-width:780px){#borrowReminders .br-stats{grid-template-columns:1fr 1fr}#borrowReminders .br-filter{grid-template-columns:1fr 1fr}#borrowReminders .br-filter label:nth-child(4){grid-column:1/-1}}';
     document.head.appendChild(sheet);
   }
