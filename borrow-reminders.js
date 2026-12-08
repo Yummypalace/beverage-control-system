@@ -118,7 +118,7 @@
           id:r.id,item_id:r.item_id,item_name:r.item_name,date:match.dateOf(r),
           name:match.borrowerName(r),note:note.note,location:note.location,
           borrowed,returned,remaining:amount(Math.max(0,borrowed-returned)),
-          ambiguous:loan&&loan.status==='待核实'
+          ambiguous:!match.borrowerName(r)||(loan&&loan.status==='待核实')
         };
       }).filter(x=>x.remaining>0.000001);
       render();
@@ -158,7 +158,7 @@
       const flag=pending?'<span class="br-status br-unconfirmed">归还待核实</span>'
         :e.days>threshold?'<span class="br-status br-overdue">需跟进</span>'
         :'<span class="br-status br-normal">未还</span>';
-      return '<tr><td>'+h(e.date)+'</td><td><b>'+e.days+'天</b></td><td><b>'+h(e.name||'未识别借出人')+'</b><div class="br-note">'+h(e.note||'—')+'</div></td>'+
+      return '<tr><td>'+h(e.date)+'</td><td><b>'+e.days+'天</b></td><td><b>'+h(e.name||'借出人待核实')+'</b><div class="br-note">'+h(e.note||'—')+'</div></td>'+
         '<td>'+h(e.item_name)+'</td><td>'+h(e.location||'—')+'</td><td>'+e.borrowed+'</td><td>'+e.returned+'</td><td><b>'+e.remaining+'</b></td>'+
         '<td>'+flag+'</td><td><button type="button" class="secondary" data-br-notes="'+h(e.id)+'">查看备注</button></td></tr>';
     }).join('')||'<tr><td colspan="10" class="br-empty">当前筛选下没有未还记录</td></tr>';
