@@ -9,8 +9,6 @@
   let threshold=7;
   let viewMode='date';
   let copyRows=[];
-  let borrowDataReady=false;
-  let quickReturn=null;
   const PAGE='borrowReminders';
   const el=id=>document.getElementById(id);
   const h=value=>String(value==null?'':value).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
@@ -51,8 +49,6 @@
     el('brHistorySearch').oninput=renderHistory;
     el('brSearch').oninput=render;
     el('brBody').addEventListener('click',event=>{
-      const ret=event.target.closest('[data-br-return]');
-      if(ret){openQuickReturn(ret.dataset.brReturn);return;}
       const button=event.target.closest('[data-br-notes]');
       if(!button)return;
       const row=entries.find(x=>String(x.id)===button.dataset.brNotes);
@@ -165,15 +161,9 @@
           ambiguous:!match.borrowerName(r)||(loan&&loan.status==='待核实')
         };
       }).filter(x=>x.remaining>0.000001);
-      borrowDataReady=true;
       render();
       renderHistory();
-      updateBorrowDashboard();
-      updateBorrowFields();
     }catch(err){
-      borrowDataReady=false;
-      updateBorrowDashboard();
-      updateBorrowFields();
       if(count)count.textContent='读取失败，请重试';
       const body=el('brBody');
       if(body)body.innerHTML='<tr><td colspan="8">读取失败：'+h(err.message||err)+'</td></tr>';
@@ -321,134 +311,8 @@
         :'<span class="br-status br-normal">未还</span>';
       return '<tr><td>'+h(e.date)+'</td><td><b>'+e.days+'天</b></td><td><b>'+h(e.name||'借出人待核实')+'</b><div class="br-note">'+h(e.note||'—')+'</div></td>'+
         '<td>'+h(e.item_name)+'</td><td>'+h(e.location||'—')+'</td><td><b>'+e.remaining+'</b></td>'+
-        '<td>'+flag+'</td><td>'+(e.name&&!e.ambiguous?'<button type="button" data-br-return="'+h(e.id)+'">登记还回</button> ':'')+'<button type="button" class="secondary" data-br-notes="'+h(e.id)+'">查看备注</button></td></tr>';
+        '<td>'+flag+'</td><td><button type="button" class="secondary" data-br-notes="'+h(e.id)+'">查看备注</button></td></tr>';
     }).join('')||'<tr><td colspan="8" class="br-empty">当前筛选下没有未还记录</td></tr>';
-  }
-  function nameKey(value){return String(value||'').trim().toLowerCase();}
-  function installBorrowAssist(){
-    const dialog=el('stockDialog'),note=el('stockNote');
-    if(!dialog||!note)return;
-    const wrap=document.createElement('label');
-    wrap.id='brStockPersonWrap';wrap.className='full';wrap.hidden=true;
-    wrap.innerHTML='<span>借出／还回人（可选择或输入新姓名）</span><input id="brStockPerson" list="brStockPeople" autocomplete="off" placeholder="输入或选择姓名"><datalist id="brStockPeople"></datalist><div id="brStockHint" class="br-stock-hint" role="status"></div>';
-    note.closest('label').before(wrap);
-    const dash=el('dashboard');
-    if(dash&&!el('brDashboardCard')){
-      const card=document.createElement('div');card.id='brDashboardCard';card.className='card';
-      card.innerHTML='<div class="br-dash-head"><h3>酒水借出提醒</h3><button type="button" id="brDashboardOpen" class="secondary">查看未还</button></div><div id="brDashboardStats">正在读取…</div>';
-      dash.appendChild(card);el('brDashboardOpen').onclick=()=>showPage(PAGE);
-    }
-    const prev=openStock;
-    openStock=function(id,action){
-      quickReturn=null;
-      prev(id,action);
-      el('brStockPerson').value='';
-      updateBorrowFields();
-      if(action==='BORROW'||action==='RETURN')load();
-    };
-    ['stockAction','stockQty','stockLocation','stockOperationDate','brStockPerson'].forEach(id=>{
-      const field=el(id);if(field){field.addEventListener('input',updateBorrowFields);field.addEventListener('change',updateBorrowFields);}
-    });
-    dialog.addEventListener('close',()=>{quickReturn=null;});
-    const save=el('saveStockBtn');
-    // Capture before the existing save handler. Keep the original RPC and confirmation.
-    save.addEventListener('click',async event=>{
-      const action=el('stockAction').value;
-      if(action!=='BORROW'&&action!=='RETURN')return;
-      if(quickReturn||el('brStockPerson').value.trim()){
-        const who=el('brStockPerson').value.trim();
-        if(!who){event.preventDefault();event.stopImmediatePropagation();alert('请选择借出人');return;}
-        if(quickReturn){
-          event.preventDefault();event.stopImmediatePropagation();
-          if(save.disabled)return;
-          const target={...quickReturn};
-          const qty=Number(el('stockQty').value);
-          const date=el('stockOperationDate').value;
-          const loc=el('stockLocation').value;
-          if(!Number.isFinite(qty)||qty<=0||qty>target.remaining||!date||date<target.date||loc!==target.loc||action!=='RETURN'){
-            alert('请核对归还数量、日期及原借出位置；归还不能超过未还数量。');return;
-          }
-          save.disabled=true;
-          try{
-            const logs=await fetchLogs(),match=window.BeverageBorrowingMatch;
-            const loan=match.borrowingStatus(logs).get(String(target.id));
-            const original=logs.find(x=>String(x.id)===String(target.id));
-            if(!original||!loan||loan.status==='待核实'||qty>n(loan.quantity)-n(loan.returned)+0.000001){alert('该笔未还记录已变化或待核实，请刷新后重试。');return;}
-            const parts=target.date.split('-');
-            const reference=parts[2]+'/'+parts[1]+'/'+parts[0];
-            const returnNote=target.name+' 还回 '+reference;
-            // Simulate the existing matcher before saving. Do not change matching rules.
-            const hypothetical={id:Number.MAX_SAFE_INTEGER,item_id:original.item_id,item_name:original.item_name,action:'RETURN',quantity:qty,note:(loc==='fridge'?'冰箱':'仓库')+'｜'+returnNote,operation_date:date,created_at:new Date().toISOString(),correction_ref:null};
-            const simulated=match.borrowingStatus([...logs,hypothetical]).get(String(target.id));
-            if(!simulated||Math.abs(n(simulated.returned)-n(loan.returned)-qty)>0.000001){alert('这笔还回无法唯一匹配原借出记录，请通过原有还回流程核实登记。');return;}
-            if(!dialog.open||!quickReturn||quickReturn.id!==target.id||el('stockAction').value!=='RETURN'||Number(el('stockQty').value)!==qty||el('stockOperationDate').value!==date||el('stockLocation').value!==loc){alert('操作内容已变化，请重新确认。');return;}
-            el('stockNote').value=returnNote;
-            // Existing saveStock handles atomic inventory operation and refresh.
-            save.disabled=false;
-            await saveStock();
-          }catch(err){alert('无法核实归还记录，请刷新重试：'+(err.message||err));}
-          finally{save.disabled=false;}
-          return;
-        }
-        const extra=el('stockNote').value.trim();
-        // Preserve existing note when it already identifies the selected name.
-        const match=window.BeverageBorrowingMatch;
-        const parsed=match.borrowerName({action,note:'冰箱｜'+extra});
-        const normalized=match.borrowerName({action,note:'冰箱｜'+who});
-        if(!normalized){event.preventDefault();event.stopImmediatePropagation();alert('请输入可识别的人员姓名');return;}
-        if(parsed!==normalized)el('stockNote').value=who+(extra?(action==='BORROW'?' 借出 ':' 还回 ')+extra:'');
-      }
-    },true);
-  }
-  function openQuickReturn(id){
-    const row=entries.find(e=>String(e.id)===String(id));
-    if(!borrowDataReady||!row||!row.name||row.ambiguous)return alert('请先刷新并核实这条记录。');
-    const loc=row.location==='冰箱'?'fridge':row.location==='仓库'?'warehouse':'';
-    if(!loc)return alert('原借出位置不明确，请先核实。');
-    if(!items.some(i=>String(i.id)===String(row.item_id)))return alert('该酒水已停用或不存在，请先核实。');
-    openStock(row.item_id,'RETURN');
-    quickReturn={...row,loc};
-    el('brStockPerson').value=row.name;
-    el('stockQty').value=row.remaining;
-    el('stockLocation').value=loc;
-    el('stockOperationDate').value=todayInSingapore();
-    el('stockNote').value=row.name+' 还回 '+row.date.split('-').reverse().join('/');
-    updateBorrowFields();
-  }
-  function updateBorrowFields(){
-    const wrap=el('brStockPersonWrap'),person=el('brStockPerson'),hint=el('brStockHint');
-    if(!wrap||!person||!hint)return;
-    const action=el('stockAction')?.value,active=action==='BORROW'||action==='RETURN';
-    wrap.hidden=!active;
-    person.disabled=!!quickReturn;
-    if(!active)return;
-    const names=new Map();
-    historyEntries.filter(e=>e.action==='BORROW'&&e.name).forEach(e=>names.set(nameKey(e.name),e.name));
-    el('brStockPeople').innerHTML=Array.from(names.values()).sort((a,b)=>a.localeCompare(b,'zh-SG')).map(name=>'<option value="'+h(name)+'"></option>').join('');
-    if(quickReturn){
-      const qty=Number(el('stockQty').value)||0;
-      hint.textContent='原借出：'+quickReturn.date+'｜未还 '+quickReturn.remaining+'｜本次还回后剩余 '+amount(Math.max(0,quickReturn.remaining-qty))+'。请使用原借出位置，以便匹配。';
-      return;
-    }
-    if(!borrowDataReady){hint.textContent='正在读取借还记录，累计数量暂不可用。';return;}
-    const who=person.value.trim();
-    if(!who){hint.textContent='选择历史人员或输入新姓名；原备注仍可填写。';return;}
-    const key=window.BeverageBorrowingMatch.borrowerName({action,note:'冰箱｜'+who});
-    const same=entries.filter(e=>nameKey(e.name)===nameKey(key)&&String(e.item_id)===String(stockItemId));
-    const qty=amount(same.reduce((v,e)=>v+e.remaining,0));
-    const total=amount(entries.filter(e=>nameKey(e.name)===nameKey(key)).reduce((v,e)=>v+e.remaining,0));
-    const next=amount(qty+Math.max(0,Number(el('stockQty').value)||0));
-    hint.textContent='此人全部酒水未还 '+total+'；本酒水未还 '+qty+(action==='BORROW'?'；借出后本酒水累计未还 '+next:'')+(same.some(e=>e.ambiguous)?'（含待核实）':'')+'。';
-  }
-  function updateBorrowDashboard(){
-    const box=el('brDashboardStats');if(!box)return;
-    if(!borrowDataReady){box.textContent='未还记录暂不可用，请刷新。';return;}
-    const today=todayInSingapore();
-    const rows=entries.map(e=>({...e,days:ageDays(e.date,today)}));
-    const people=new Set(rows.filter(e=>e.name).map(e=>nameKey(e.name)));
-    const older=rows.filter(e=>e.days>30).length;
-    const oldest=rows.reduce((v,e)=>Math.max(v,e.days),0);
-    box.innerHTML='<div class="br-dash-grid"><div><small>未还人数</small><strong>'+people.size+'</strong></div><div><small>未还记录</small><strong>'+rows.length+'</strong></div><div><small>超过30天</small><strong>'+older+'</strong></div><div><small>最早未还</small><strong>'+oldest+'天</strong></div></div>'+(rows.some(e=>!e.name)?'<small>另有借出人待核实记录</small>':'');
   }
   function styles(){
     const sheet=document.createElement('style');
@@ -463,7 +327,6 @@
       '#borrowReminders .br-person-summary{margin:0 0 16px;padding:14px;border:1px solid #e2e8f0;border-radius:10px;background:#f8fafc}#borrowReminders .br-person-summary[hidden]{display:none}#borrowReminders .br-person-head{display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap}#borrowReminders .br-person-head strong{display:block;font-size:28px;color:#172033;margin:5px 0}#borrowReminders .br-person-head strong span,#borrowReminders .br-person-summary small,#borrowReminders .br-person-head>span{font-size:12px;color:#667085}#borrowReminders .br-person-items{display:grid;grid-template-columns:repeat(auto-fit,minmax(180px,1fr));gap:8px;margin:10px 0}#borrowReminders .br-person-items>div{display:flex;justify-content:space-between;gap:10px;background:#fff;border:1px solid #e2e8f0;border-radius:8px;padding:9px 10px}'+
       '#borrowReminders .br-person-totals{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;margin:12px 0}#borrowReminders .br-person-totals>div{background:#fff;border:1px solid #e2e8f0;border-radius:8px;padding:10px}#borrowReminders .br-person-totals strong{display:block;font-size:25px;margin-top:5px}#borrowReminders .br-person-returned{color:#087f5b}#borrowReminders .br-person-remaining{color:#b54708}#borrowReminders .br-person-table{overflow:auto;margin-bottom:10px}#borrowReminders .br-person-table table{min-width:350px}#borrowReminders .br-person-table th{position:static}#borrowReminders .br-person-table td:not(:first-child),#borrowReminders .br-person-table th:not(:first-child){text-align:right}#borrowReminders .br-person-table tfoot{background:#fff}'+
       '#borrowReminders .br-view-tools{display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:10px;margin:0 0 14px}#borrowReminders .br-view-switch{display:flex;gap:6px}#borrowReminders .br-view-switch button[aria-pressed="true"]{background:#172033;color:#fff}#borrowReminders #brCopyStatus{margin-left:8px}#borrowReminders #brDateView[hidden],#borrowReminders #brGroupedView[hidden]{display:none}#borrowReminders .br-group-card{border:1px solid #e2e8f0;border-radius:10px;padding:12px;margin-bottom:10px}#borrowReminders .br-group-head{display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap}#borrowReminders .br-group-head button{padding:6px 9px;font-size:12px}#borrowReminders .br-group-items{display:grid;grid-template-columns:repeat(auto-fit,minmax(180px,1fr));gap:8px;margin-top:10px}#borrowReminders .br-group-items>div{display:flex;justify-content:space-between;gap:8px;background:#f8fafc;border-radius:6px;padding:8px}#borrowReminders .br-group-items small{color:#9a6800;font-size:11px}'+
-      '#brStockPersonWrap[hidden]{display:none!important}.br-stock-hint{font-size:12px;color:#b54708;line-height:1.6}#brDashboardCard{margin:14px 0}#brDashboardCard h3{margin:0;font-size:17px}.br-dash-head{display:flex;justify-content:space-between;align-items:center;gap:12px}.br-dash-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(110px,1fr));gap:10px;margin-top:12px}.br-dash-grid>div{background:#f8fafc;border-radius:8px;padding:10px}.br-dash-grid small{display:block;color:#667085}.br-dash-grid strong{display:block;font-size:24px;margin-top:5px;color:#172033}'+
       '@media(max-width:780px){#borrowReminders .br-stats{grid-template-columns:1fr 1fr}#borrowReminders .br-filter{grid-template-columns:1fr 1fr}#borrowReminders .br-filter label:nth-child(4){grid-column:1/-1}}';
     document.head.appendChild(sheet);
   }
@@ -473,7 +336,7 @@
       setTimeout(init,180);return;
     }
     installed=true;
-    build();enforceReminderFirst();styles();navigation();installBorrowAssist();
+    build();enforceReminderFirst();styles();navigation();
     window.refreshBorrowReminders=load;
     load();
   }
