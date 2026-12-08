@@ -82,7 +82,7 @@
   }
 
   // 还回备注中的日期表示原借出日期，例如 Jacky-1/11/26。
-  // 不使用还回日期去猜原借出单；无日期时才使用保守的数量匹配。
+  // 不使用还回日期去猜原借出单；无日期时按最早借出优先匹配。
   function referencedBorrowDate(r){
     if(r.action!=='RETURN')return '';
     const raw=parseNote(r).note;
@@ -97,6 +97,7 @@
 
   function borrowingStatus(allLogs){
     const loans=new Map();
+    loans.returnIssues=new Map();
     const queues=new Map();
     const ordered=(allLogs||[]).filter(r=>!r.correction_ref&&
       (r.action==='BORROW'||r.action==='RETURN'))
@@ -109,7 +110,7 @@
       const location=parseNote(r).location;
       const name=borrowerName(r);
       const qty=Number(r.quantity||0);
-      if(!itemKey||!location||!Number.isFinite(qty)||qty<=0)continue;
+      if(!itemKey||!location||!Number.isFinite(qty)||qty<=0){if(r.action==='RETURN')loans.returnIssues.set(String(r.id),'归还待核实');continue;}
       const key=itemKey+'|'+location+'|'+name;
       if(r.action==='BORROW'){
         const loan={quantity:qty,returned:0,returns:[],name,status:'',borrowDate:dateOf(r)};
@@ -132,24 +133,23 @@
           ?openLoans.filter(x=>Math.abs((x.quantity-x.returned)-qty)<0.000001):[];
         const candidates=datedLoans.length?datedLoans
           :(unambiguousFallback.length===1?unambiguousFallback:datedLoans);
-        const exact=candidates.filter(x=>Math.abs((x.quantity-x.returned)-qty)<0.000001);
-        // Only attribute a return when one borrower-and-quantity candidate exists.
-        if(exact.length===1){
-          const loan=exact[0];
-          loan.returned=loan.quantity;
-          loan.returns.push({date:dateOf(r),quantity:qty});
-          loan.status='已还';
-        }else if(candidates.length===1&&qty<candidates[0].quantity-candidates[0].returned){
-          const loan=candidates[0];
-          loan.returned+=qty;
-          loan.returns.push({date:dateOf(r),quantity:qty});
-          loan.status='部分已还';
-        }else if(exact.length>1){
-          // A real return exists, but multiple loans have the same borrower/item/quantity.
-          exact.forEach(loan=>{if(!loan.returned)loan.status='待核实';});
-        }else if(candidates.length>1){
-          // Return exists for this borrower and item, but no unique loan can be identified.
-          candidates.forEach(loan=>{if(!loan.returned)loan.status='待核实';});
+        // Without an explicit borrowing date, settle oldest open loans first.
+        // With a date, keep the allocation restricted to that date (or the existing
+        // unique legacy fallback). Never allocate an excessive return automatically.
+        const available=candidates.reduce((sum,loan)=>sum+loan.quantity-loan.returned,0);
+        if(!name||!candidates.length||qty>available+0.000001){
+          (candidates.length?candidates:openLoans).forEach(loan=>{loan.status='待核实';});
+          loans.returnIssues.set(String(r.id),'归还待核实');
+          continue;
+        }
+        let remaining=qty;
+        for(const loan of candidates){
+          if(remaining<=0.000001)break;
+          const applied=Math.min(remaining,loan.quantity-loan.returned);
+          loan.returned+=applied;
+          remaining-=applied;
+          loan.returns.push({date:dateOf(r),quantity:applied});
+          loan.status=loan.returned>=loan.quantity-0.000001?'已还':'部分已还';
         }
       }
     }
