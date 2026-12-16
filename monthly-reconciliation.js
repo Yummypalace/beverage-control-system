@@ -1064,7 +1064,7 @@
     });
     body.querySelectorAll('.recon-stocktake-note-btn').forEach(btn=>btn.onclick=()=>{
       const r=allRows.find(x=>String(x.item.id)===String(btn.dataset.itemId));if(!r)return;
-      alert('月底盘点调整｜'+r.item.name+'\n\n'+r.stocktakeNotes.map(n=>n.date+'｜'+n.location+'｜'+(n.before===null?'未知':n.before)+' → '+(n.after===null?'未知':n.after)+'（'+(n.delta===null?'需核实':signedStocktake(n.delta))+'）\n'+n.note+'\n操作人：'+(n.operator||'—')).join('\n\n')+'\n\n月结计算库存 '+r.closing+'；盘点后库存 '+r.actualClosing+'。盘点调整不参与本月 POS 核对。');
+      alert(r.item.name+'\n\n'+(r.stocktakeDelta===0?'实际库存与系统一致（总数）':'实际库存比系统 '+signedStocktake(r.stocktakeDelta))+'\n系统库存：'+clean(r.closing)+'\n实际库存：'+clean(r.actualClosing));
     });
     body.querySelectorAll('.recon-same-paid-note-btn').forEach(btn=>btn.onclick=()=>{
       const row=allRows.find(r=>String(r.item.id)===String(btn.dataset.itemId));
