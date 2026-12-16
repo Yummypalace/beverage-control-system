@@ -53,7 +53,7 @@ function closeItemDrawer(){drawerItemId=null;$("drawerBackdrop").classList.add("
 async function deleteItem(id){
   const x=items.find(i=>i.id===id);if(!x)return;
   if(total(x)>0)return alert('这项饮料目前还有库存，不能停用。请先把冰箱和仓库库存处理到 0。');
-  if(!confirm(`确定停用「${x.name}」吗？\n\n停用后不会出现在日常库存和销售操作里，但所有历史记录、月结和盘点资料都会保留。`))return;
+  if(!await window.appConfirm(`确定停用「${x.name}」吗？\n\n停用后不会出现在日常库存和销售操作里，但所有历史记录、月结和盘点资料都会保留。`))return;
   const {error}=await sb.rpc('set_inventory_item_archived',{p_item:id,p_archived:true});
   if(error)return alert('停用失败：'+error.message);
   closeItemDrawer();
@@ -61,7 +61,7 @@ async function deleteItem(id){
 }
 async function restoreArchivedItem(id){
   const x=allItems.find(i=>i.id===id);if(!x)return;
-  if(!confirm(`恢复「${x.name}」到正常使用列表？`))return;
+  if(!await window.appConfirm(`恢复「${x.name}」到正常使用列表？`))return;
   const {error}=await sb.rpc('set_inventory_item_archived',{p_item:id,p_archived:false});
   if(error)return alert('恢复失败：'+error.message);
   await loadAll();
@@ -71,9 +71,9 @@ async function hardDeleteArchivedItem(id){
   if(x.is_active!==false)return alert('只能删除已停用饮料。');
   if(total(x)!==0)return alert('当前仍有库存，不能永久删除。');
 
-  if(!confirm(`确定永久删除「${x.name}」吗？\n\n这会永久清除这个产品的库存操作记录、提成记录、POS/月结核对、ENT、盘点资料等所有关联数据。\n\n删除后无法恢复。`))return;
+  if(!await window.appConfirm(`确定永久删除「${x.name}」吗？\n\n这会永久清除这个产品的库存操作记录、提成记录、POS/月结核对、ENT、盘点资料等所有关联数据。\n\n删除后无法恢复。`))return;
 
-  const typed=prompt(`请输入饮料名称「${x.name}」确认永久删除：`);
+  const typed=await window.appPrompt(`请输入饮料名称「${x.name}」确认永久删除：`);
   if(typed===null)return;
   if(typed.trim()!==String(x.name||'').trim())return alert('名称不一致，已取消删除。');
 
@@ -101,7 +101,7 @@ function renderArchivedItems(){
 
 function renderCategoryManager(){const box=$("categoryManagerList");if(!box)return;if(!categories.length){box.innerHTML=`<div class="hint">请先运行 management-upgrade.sql</div>`;return}box.innerHTML=categories.map(c=>`<div style="display:flex;align-items:center;justify-content:space-between;gap:8px;padding:7px 0;border-bottom:1px solid #eee"><span>${esc(c.name)}</span><button class="secondary" style="padding:5px 8px;font-size:12px" onclick="deleteCategory(${c.id},'${esc(c.name)}')">删除</button></div>`).join("")}
 async function addCategory(){const input=$("newCategoryName"),name=input.value.trim();if(!name)return alert("请输入类别名称");const r=await sb.from("product_categories").insert({name,created_by:userEmail()});if(r.error)return alert("新增类别失败："+r.error.message+"\n请先运行 management-upgrade.sql");input.value="";await loadAll();fillCategorySelect()}
-async function deleteCategory(id,name){if(allItems.some(x=>x.category===name))return alert("这个类别目前仍有产品（包括已停用品项）使用，不能删除。请先把这些产品改到其他类别。");if(!confirm(`确定删除类别「${name}」吗？`))return;const r=await sb.from("product_categories").delete().eq("id",id);if(r.error)return alert("删除失败："+r.error.message);await loadAll()}
+async function deleteCategory(id,name){if(allItems.some(x=>x.category===name))return alert("这个类别目前仍有产品（包括已停用品项）使用，不能删除。请先把这些产品改到其他类别。");if(!await window.appConfirm(`确定删除类别「${name}」吗？`))return;const r=await sb.from("product_categories").delete().eq("id",id);if(r.error)return alert("删除失败："+r.error.message);await loadAll()}
 async function createAccount(){const email=$("newAccountEmail").value.trim(),password=$("newAccountPassword").value,msg=$("accountCreateMsg");if(!email)return alert("请输入 Email");if(password.length<6)return alert("密码至少 6 位");msg.textContent="建立中...";const{data,error}=await accountClient.auth.signUp({email,password});if(error){msg.textContent="建立失败："+error.message;return}$("newAccountEmail").value="";$("newAccountPassword").value="";msg.textContent=data.user?"账号已建立。若 Supabase 开启 Email Confirmation，员工需要先到邮箱确认后才能登录。":"已提交账号建立请求。"}
 function scheduleRealtimeReload(){clearTimeout(realtimeReloadTimer);realtimeReloadTimer=setTimeout(()=>loadAll(),160)}function subscribeRealtime(){if(realtimeChannel)sb.removeChannel(realtimeChannel);realtimeChannel=sb.channel("inventory-live").on("postgres_changes",{event:"*",schema:"public",table:"inventory_items"},scheduleRealtimeReload).on("postgres_changes",{event:"*",schema:"public",table:"inventory_logs"},scheduleRealtimeReload).on("postgres_changes",{event:"*",schema:"public",table:"commission_logs"},scheduleRealtimeReload).on("postgres_changes",{event:"*",schema:"public",table:"product_categories"},scheduleRealtimeReload).subscribe()}
 $("loginBtn").onclick=login;$("logoutBtn").onclick=logout;$("addBtn").onclick=newItem;$("refreshBtn").onclick=loadAll;$("saveItemBtn").onclick=saveItem;$("saveStockBtn").onclick=saveStock;$("stockAction").onchange=toggleSeller;$("search").oninput=render;$("categoryFilter").onchange=render;start();
