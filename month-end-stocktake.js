@@ -307,9 +307,10 @@
     const rows=[];
     for(const item of historyItems()){
       const old=existingByItem.get(String(item.id));
-      // Existing monthly snapshots are historical baselines. Never silently rewrite
-      // them on page refresh (even when no physical count has been entered).
-      if(old)continue;
+      // Confirmed stocktakes retain their original baseline and actual count.
+      // Unconfirmed baselines may follow late-entered stock movements so a new
+      // count adjusts against the same pre-stocktake balance as reconciliation.
+      if(old&&(old.actual_fridge!=null||old.actual_warehouse!=null||old.checked_at))continue;
 
       const snap=snapshotForItem(item,cutoff);
       if(!snap.exists)continue;
@@ -323,6 +324,18 @@
         continue;
       }
 
+      if(old){
+        const sf=num(old.system_fridge),sw=num(old.system_warehouse);
+        if(Math.abs(num(old.applied_fridge??sf)-sf)>0.000001||Math.abs(num(old.applied_warehouse??sw)-sw)>0.000001)continue;
+        if(Math.abs(sf-snap.fridge)<0.000001&&Math.abs(sw-snap.warehouse)<0.000001)continue;
+        const {error}=await sb.from('monthly_stocktake_records').update({
+          system_fridge:snap.fridge,system_warehouse:snap.warehouse,
+          applied_fridge:snap.fridge,applied_warehouse:snap.warehouse
+        }).eq('id',old.id).is('actual_fridge',null).is('actual_warehouse',null).is('checked_at',null)
+          .eq('system_fridge',old.system_fridge).eq('system_warehouse',old.system_warehouse);
+        if(error)throw error;
+        continue;
+      }
       rows.push({
         month_key:selectedMonth,
         cutoff_date:cutoff,
