@@ -236,7 +236,7 @@
     if(saving||!Number.isSafeInteger(id)||id<=0)return;
     const record=allConversions.find(x=>Number(x.id)===id);
     if(!record||record.is_reversed)return;
-    if(!confirm('确定撤销这笔饮料转换？\\n将原 POS 饮料库存扣回、实际饮用饮料库存加回。\\n月结转换备注会取消，这笔转换会从页面列表中消失。'))return;
+    if(!await window.appConfirm('确定撤销这笔饮料转换？\\n将原 POS 饮料库存扣回、实际饮用饮料库存加回。\\n月结转换备注会取消，这笔转换会从页面列表中消失。'))return;
     saving=true;
     try{
       const {error}=await sb.rpc('reverse_beverage_pos_conversion',{p_id:id});
@@ -256,7 +256,7 @@
     if(!from||!to||from===to)return alert('请选择不同的两种饮料');
     if(!Number.isFinite(qty)||qty<=0)return alert('请输入正确数量');
     if(!date)return alert('请选择发生日期');
-    if(!confirm('确认转换？\nPOS 开成的饮料库存 +'+qty+'，实际喝的饮料库存 −'+qty+'。\n原出库记录保留，月结仍按照 POS 开单品项计算。'))return;
+    if(!await window.appConfirm('确认转换？\nPOS 开成的饮料库存 +'+qty+'，实际喝的饮料库存 −'+qty+'。\n原出库记录保留，月结仍按照 POS 开单品项计算。'))return;
     saving=true;$('beverageConversionSave').disabled=true;
     try{
       // Verify the carry-forward balance around this atomic conversion.
