@@ -632,7 +632,7 @@
     if(btn?.disabled)return;
 
     if(locked){
-      if(!confirm(monthLabel(selectedMonth)+' 已锁定。\n\n重新开启后，这个月份的库存补录、POS、ENT、盘点、提成和月结备注都可以再次修改。确定重新开启吗？'))return;
+      if(!await window.appConfirm(monthLabel(selectedMonth)+' 已锁定。\n\n重新开启后，这个月份的库存补录、POS、ENT、盘点、提成和月结备注都可以再次修改。确定重新开启吗？'))return;
       if(btn){btn.disabled=true;btn.textContent='开启中...';}
       try{
         const {error}=await sb.rpc('set_month_lock',{p_month:selectedMonth,p_locked:false});
@@ -653,7 +653,7 @@
       return alert('这个月份还有 '+unresolved.length+' 项尚未完成核对，暂时不能锁定。\n\n请先处理 CHECK / 待填 POS；有合理原因的差异请填写备注并人工确认 OK。'+(names?'\n\n例如：'+names:''));
     }
 
-    if(!confirm('确定完成 '+monthLabel(selectedMonth)+' 月结并锁定吗？\n\n锁定后，该月份的库存补录、撤销、盘点、POS、ENT、提成和月结备注都不能再修改。需要修改时，必须由 Admin 重新开启。'))return;
+    if(!await window.appConfirm('确定完成 '+monthLabel(selectedMonth)+' 月结并锁定吗？\n\n锁定后，该月份的库存补录、撤销、盘点、POS、ENT、提成和月结备注都不能再修改。需要修改时，必须由 Admin 重新开启。'))return;
     if(btn){btn.disabled=true;btn.textContent='锁定中...';}
     try{
       const {error}=await sb.rpc('set_month_lock',{p_month:selectedMonth,p_locked:true});
@@ -1586,7 +1586,7 @@
   async function clearPos(){
     if(isSelectedMonthLocked())return alert('这个月份已经锁定，需由 Admin 重新开启后才能修改。');
     const btn=document.getElementById('reconClearPos');if(!btn)return;
-    if(!confirm(monthLabel(selectedMonth)+' 的 POS 销量和 ENT (实际) 会一起清除。确定继续吗？'))return;
+    if(!await window.appConfirm(monthLabel(selectedMonth)+' 的 POS 销量和 ENT (实际) 会一起清除。确定继续吗？'))return;
     btn.disabled=true;btn.textContent='清除中...';
     try{
       const [posRes,entRes]=await Promise.all([
