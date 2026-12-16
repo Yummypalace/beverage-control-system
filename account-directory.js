@@ -161,7 +161,7 @@
     if(currentRole!=='admin')return;
     const id=btn.dataset.id,email=btn.dataset.email,row=btn.parentElement,sel=row.querySelector('.account-role-select'),role=sel.value;
     if(email.toLowerCase()===userEmail().toLowerCase()&&role==='user'){
-      if(!confirm('将当前账号改为 User 后，将无法进入账号管理。确认继续？')){await loadAccounts();return;}
+      if(!await window.appConfirm('将当前账号改为 User 后，将无法进入账号管理。确认继续？')){await loadAccounts();return;}
     }
     btn.disabled=true;btn.textContent='保存中';
     const {error}=await sb.from('app_accounts').update({role}).eq('id',id);
@@ -175,7 +175,7 @@
   async function toggleActive(btn){
     if(currentRole!=='admin')return;
     const id=btn.dataset.id,email=btn.dataset.email,isActive=btn.dataset.active==='true';
-    if(!confirm(`${isActive?'停用':'启用'}账号「${email}」？`))return;
+    if(!await window.appConfirm(`${isActive?'停用':'启用'}账号「${email}」？`))return;
     btn.disabled=true;
     const {error}=await sb.from('app_accounts').update({is_active:!isActive}).eq('id',id);
     if(error){btn.disabled=false;setMsg('账号状态修改失败：'+error.message,true);return;}
@@ -185,7 +185,7 @@
   async function deleteDirectoryAccount(btn){
     if(currentRole!=='admin')return;
     const id=btn.dataset.id,email=btn.dataset.email;
-    if(!confirm(`确认从系统账号目录删除「${email}」？\n此操作不会删除 Supabase Authentication 中的登录用户。`))return;
+    if(!await window.appConfirm(`确认从系统账号目录删除「${email}」？\n此操作不会删除 Supabase Authentication 中的登录用户。`))return;
     btn.disabled=true;
     const {error}=await sb.from('app_accounts').delete().eq('id',id);
     if(error){btn.disabled=false;setMsg('删除失败：'+error.message,true);return;}
