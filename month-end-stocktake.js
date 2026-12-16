@@ -751,7 +751,7 @@
     }
 
     const desc=exactRestore?'还原为系统月末数量，原调整记录会清除':(Math.abs(d)<0.000001?'总数不变，仅调整冰箱 / 仓库位置':(d<0?`短缺 ${Math.abs(d)}`:`多 ${d}`));
-    if(!confirm(`${r.item_name}\n${monthLabel(selectedMonth)} 月末系统库存：${sysTotal}\n确认的正确库存：${actualTotal}\n盘点差异：${desc}\n\n确定保存盘点调整吗？`))return;
+    if(!await window.appConfirm(`${r.item_name}\n${monthLabel(selectedMonth)} 月末系统库存：${sysTotal}\n确认的正确库存：${actualTotal}\n盘点差异：${desc}\n\n确定保存盘点调整吗？`))return;
 
     const btn=document.getElementById('saveMonthlyStocktake');
     btn.disabled=true;btn.textContent='调整中...';
