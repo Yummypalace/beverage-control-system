@@ -815,18 +815,28 @@
       const key=String(c.pos_item_id);
       const actual=names.get(String(c.actual_item_id))||'未知饮料';
       const qty=clean(c.quantity);
-      const msg='转换备注：实际喝 '+actual+' ×'+qty
-        +(c.note?'（'+String(c.note)+'）':'');
       if(!map.has(key))map.set(key,[]);
-      map.get(key).push(msg);
+      map.get(key).push({pos:names.get(key)||'未知饮料',actual,qty,note:String(c.note||'')});
     }
     return map;
   }
   function beverageNoteHtml(itemId,notes){
     const entries=notes.get(String(itemId))||[];
     if(!entries.length)return '';
-    return '<div class="recon-sub recon-beverage-conversion-note" title="'+h(entries.join('；'))+'">'+
-      h(entries.join('；'))+'</div>';
+    const total=clean(entries.reduce((sum,e)=>sum+e.qty,0));
+    return '<div class="recon-beverage-conversion-note"><button type="button" class="recon-conversion-detail-btn" data-item-id="'+h(itemId)+'" aria-label="查看饮料转换详情">⇄ 转换 ×'+h(total)+'</button></div>';
+  }
+  function openBeverageConversionDetails(entries){
+    if(!entries.length)return;
+    const d=document.createElement('dialog');
+    d.className='recon-conversion-detail-dialog';
+    d.setAttribute('aria-label','饮料转换详情');
+    d.innerHTML='<div class="rcd-header"><span class="rcd-icon" aria-hidden="true">⇄</span><strong>饮料转换详情</strong></div><div class="rcd-body">'+entries.map(e=>'<div class="rcd-entry"><div class="rcd-pair"><div class="rcd-side"><small>POS 开单</small><strong>'+h(e.pos)+'</strong><b class="rcd-plus">库存 +'+h(e.qty)+'</b></div><span class="rcd-arrow" aria-hidden="true">→</span><div class="rcd-side"><small>实际饮用</small><strong>'+h(e.actual)+'</strong><b class="rcd-minus">库存 −'+h(e.qty)+'</b></div></div>'+(e.note?'<div class="rcd-note">备注：'+h(e.note)+'</div>':'')+'</div>').join('')+'<div class="rcd-footnote">POS 销量保持不变</div></div><div class="rcd-footer"><button type="button">关闭</button></div>';
+    const btn=d.querySelector('.rcd-footer button');
+    btn.onclick=()=>d.close();
+    d.addEventListener('close',()=>d.remove(),{once:true});
+    document.body.appendChild(d);
+    try{d.showModal();btn.focus();}catch(e){d.remove();alert(entries.map(x=>x.pos+' +'+x.qty+' → '+x.actual+' −'+x.qty+(x.note?'｜'+x.note:'')).join('；'));}
   }
 
   function posMap(){
@@ -989,6 +999,10 @@
     const draft=forcedDraft||(preserveInputs?draftFromInputs():null);
     const allRows=computeRows(draft);
     const beverageNotes=beverageConversionNotesForMonth();
+    body.onclick=e=>{
+      const btn=e.target.closest('.recon-conversion-detail-btn');
+      if(btn&&body.contains(btn))openBeverageConversionDetails(beverageNotes.get(String(btn.dataset.itemId))||[]);
+    };
     let rows=allRows;
     const keyword=(document.getElementById('reconSearch')?.value||'').trim().toLowerCase();
     if(keyword){
@@ -1788,7 +1802,7 @@ body.recon-resizing{cursor:col-resize!important;user-select:none!important}body.
 .recon-table thead th:first-child{left:0;z-index:8;box-shadow:2px 0 0 #e5e7eb}
 .recon-table tbody td:first-child{position:sticky;left:0;z-index:2;background:#fff;box-shadow:2px 0 0 #e5e7eb}
 .recon-table tbody tr.recon-alert-row td:first-child{background:#fff7f5}
-.recon-table td{vertical-align:middle;white-space:nowrap}.recon-name-cell{overflow:hidden}.recon-name-cell>b{display:block;max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.recon-table thead th:nth-child(n+3),.recon-table tbody td:nth-child(n+3){text-align:center}.recon-table thead th:nth-child(1),.recon-table thead th:nth-child(2),.recon-table tbody td:nth-child(1),.recon-table tbody td:nth-child(2){text-align:left}.recon-beverage-conversion-note{font-size:11px;line-height:1.4;color:#667085;white-space:normal;overflow-wrap:anywhere;max-width:100%;margin-top:5px;text-align:left}
+.recon-table td{vertical-align:middle;white-space:nowrap}.recon-name-cell{overflow:hidden}.recon-name-cell>b{display:block;max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.recon-table thead th:nth-child(n+3),.recon-table tbody td:nth-child(n+3){text-align:center}.recon-table thead th:nth-child(1),.recon-table thead th:nth-child(2),.recon-table tbody td:nth-child(1),.recon-table tbody td:nth-child(2){text-align:left}.recon-beverage-conversion-note{margin-top:4px;text-align:center;line-height:1}.recon-conversion-detail-btn{display:inline-flex;align-items:center;justify-content:center;white-space:nowrap;border:0!important;background:#edf3f9!important;color:#315b7d!important;font-size:11px!important;line-height:1.2;min-height:20px!important;padding:3px 8px!important;border-radius:6px!important;font-weight:600;cursor:pointer}.recon-conversion-detail-btn:hover{background:#dbe8f4!important}.recon-conversion-detail-dialog{width:min(500px,calc(100vw - 32px));padding:0!important;box-sizing:border-box}.rcd-header{display:flex;align-items:center;gap:12px;padding:20px 22px 15px;border-bottom:1px solid #edf0f4;font-size:17px;color:#173b5e}.rcd-icon{display:grid;place-items:center;border-radius:50%;width:34px;height:34px;background:#e9f0f7;color:#315b7d;font-size:20px}.rcd-body{padding:20px 22px;max-height:55dvh;overflow:auto}.rcd-entry+.rcd-entry{border-top:1px solid #edf0f4;margin-top:14px;padding-top:14px}.rcd-pair{display:grid;grid-template-columns:minmax(0,1fr) 24px minmax(0,1fr);align-items:center;gap:8px}.rcd-side{display:flex;flex-direction:column;gap:8px;text-align:center;background:#f8fafc;border:1px solid #e8edf2;border-radius:10px;padding:14px 8px;overflow-wrap:anywhere}.rcd-side small,.rcd-footnote,.rcd-note{font-size:12px;color:#667085}.rcd-plus,.rcd-minus{font-size:20px;font-weight:700}.rcd-plus{color:#087f5b}.rcd-minus{color:#b42318}.rcd-arrow{text-align:center;color:#94a3b8;font-size:18px}.rcd-note{margin-top:8px;overflow-wrap:anywhere}.rcd-footnote{text-align:center;margin-top:18px}.rcd-footer{display:flex;justify-content:flex-end;padding:14px 22px 18px;border-top:1px solid #edf0f4;background:#f8fafc}.rcd-footer button{background:#173b5e!important;color:white!important;min-width:96px;min-height:40px;border:0!important}
 .recon-pos-input,.recon-ent-actual-input{text-align:center}.recon-pos-input{width:100%;min-width:0;max-width:100%;min-height:36px;padding:7px 8px;box-sizing:border-box}.recon-review-note{display:none}.recon-review-open{min-width:58px!important;max-width:100%;padding:6px 9px!important;font-size:12px!important;white-space:nowrap}.recon-manual-ok{min-width:72px;padding:6px 9px;background:#e9edf2;color:#475467;font-size:12px}.recon-manual-ok.is-ok{background:#087f5b;color:#fff}
 .recon-table tbody td.recon-note-cell{padding-left:10px!important;padding-right:12px!important}
 .recon-table tbody td.recon-confirm-cell{padding-left:4px!important;padding-right:12px!important}
