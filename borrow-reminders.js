@@ -233,7 +233,7 @@
       const field=document.createElement('textarea');field.value=value;field.style.position='fixed';field.style.left='-9999px';document.body.appendChild(field);field.select();field.setSelectionRange(0,value.length);
       let copied=false;try{copied=document.execCommand('copy');}catch(e){}field.remove();
       if(copied)el('brCopyStatus').textContent='已复制';
-      else window.prompt('请手动复制以下清单：',value);
+      else await window.appPrompt('请手动复制以下清单：',value);
     }
   }
   function render(){
