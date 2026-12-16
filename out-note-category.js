@@ -43,7 +43,7 @@
     const action=(tr.querySelector('.out-note-action-cell')?.dataset.action||'').trim();
     if(!logId||action!=='OUT')return;
     const current=tr.dataset.outType||'NORMAL';
-    const raw=prompt('修改用途分类：\n1 = 正常销售\n2 = 外卖订单\n3 = ENT\n4 = FOC\n5 = 厨房使用\n6 = NO Paid\n7 = 取消入库',({NORMAL:'1',TAKEAWAY:'2',ENT:'3',FOC:'4',KITCHEN:'5',NO_PAID:'6',CANCEL_IN:'7'})[current]||'1');
+    const raw=await window.appPrompt('修改用途分类：\n1 = 正常销售\n2 = 外卖订单\n3 = ENT\n4 = FOC\n5 = 厨房使用\n6 = NO Paid\n7 = 取消入库',({NORMAL:'1',TAKEAWAY:'2',ENT:'3',FOC:'4',KITCHEN:'5',NO_PAID:'6',CANCEL_IN:'7'})[current]||'1');
     if(raw===null)return;
     const map={'1':'NORMAL','2':'TAKEAWAY','3':'ENT','4':'FOC','5':'KITCHEN','6':'NO_PAID','7':'CANCEL_IN','NORMAL':'NORMAL','TAKEAWAY':'TAKEAWAY','外卖订单':'TAKEAWAY','ENT':'ENT','FOC':'FOC','厨房使用':'KITCHEN','KITCHEN':'KITCHEN','NO PAID':'NO_PAID','NO_PAID':'NO_PAID','取消入库':'CANCEL_IN','CANCEL_IN':'CANCEL_IN'};
     const next=map[String(raw).trim().toUpperCase()];
