@@ -290,7 +290,7 @@
 
       <div class="recon-summary">
         <div class="card"><small>上月结存总数</small><b id="reconOpeningTotal">0</b></div>
-        <div class="card"><small>本月结存总数</small><b id="reconClosingTotal">0</b></div>
+        <div class="card"><small>本月结存（盘点前）</small><b id="reconClosingTotal">0</b><div id="reconStocktakeTotal" class="recon-sub"></div></div>
         <div class="card"><small>本月实际减少</small><b id="reconSoldTotal">0</b></div>
         <div class="card"><small>POS 销量</small><b id="reconPosTotal">0</b></div>
         <div class="card"><small>特殊用途 / 借出净额</small><b id="reconSpecialTotal">0</b></div>
@@ -299,7 +299,7 @@
 
       <div class="card recon-guide">
         <b>核对公式：</b>
-        <span>上月结存 + 本月入库 − 本月结存 = 库存实际减少；跨月 NO Paid 在付款月增加月结调整量，显示在本月实际减少栏下方；本月实际减少 = POS 销量 + 外卖订单 + FOC + 厨房使用 + NO Paid + 取消入库 + 历史其他 + 借出 − 还回。ENT 已包含在 POS 销量内，仅作分类参考。</span>
+        <span>上月实际结存 + 本月入库 − 本月盘点前结存 + 饮料转换补偿 = 月结核对减少量；当月盘点调整仅修正库存，单独显示，不计入当月 POS 核对；下月期初采用调整后库存；跨月 NO Paid 在付款月增加月结调整量，显示在本月实际减少栏下方；本月实际减少 = POS 销量 + 外卖订单 + FOC + 厨房使用 + NO Paid + 取消入库 + 历史其他 + 借出 − 还回。ENT 已包含在 POS 销量内，仅作分类参考。</span>
       </div>
 
       <div class="card recon-card">
@@ -667,13 +667,31 @@
     return typeof allItems!=='undefined'&&Array.isArray(allItems)?allItems:items;
   }
 
-  function snapshotAt(cutoff){
+  function snapshotAt(cutoff,excludeStocktakeAdjustments=false){
     return window.InventoryHistoryEngine.snapshotAt(
       historyItems(),
       allLogs,
       cutoff,
-      {excludeStocktakeAdjustments:false}
+      {excludeStocktakeAdjustments}
     );
+  }
+
+  function stocktakeNotesForMonth(){
+    const map=new Map(),engine=window.InventoryHistoryEngine;
+    const resolver=engine.createResolver(historyItems());
+    for(const r of allLogs){
+      if(monthOf(r)!==selectedMonth||!engine.isStocktakeAdjustmentForMonth(r,selectedMonth))continue;
+      const key=resolver.resolve(r);if(!key)continue;
+      const p=engine.parseAdjust(r.note,r.quantity);
+      if(!map.has(key))map.set(key,[]);
+      map.get(key).push({date:dateOf(r),location:p.location==='fridge'?'冰箱':p.location==='warehouse'?'仓库':'未知位置',before:p.before,after:p.after,delta:p.before===null||p.after===null?null:clean(p.after-p.before),note:String(r.note||''),operator:String(r.user_email||'')});
+    }
+    return map;
+  }
+  function signedStocktake(v){return v>0?'+'+clean(v):String(clean(v));}
+  function stocktakeClosingHtml(r){
+    if(!r.stocktakeNotes.length)return String(clean(r.closing));
+    return `<b>${clean(r.closing)}</b><div class="recon-sub"><button type="button" class="recon-stocktake-note-btn recon-inbound-note-btn" data-item-id="${h(r.item.id)}" style="color:${r.stocktakeDelta<0?'#b42318':r.stocktakeDelta>0?'#087f5b':'#667085'}!important" title="查看盘点调整明细">${r.stocktakeDelta===0?'盘点调整 0（查看明细）':'盘点调整 '+signedStocktake(r.stocktakeDelta)}</button></div><div class="recon-sub">实际库存：${clean(r.actualClosing)}</div>`;
   }
 
   function monthStats(){
@@ -862,7 +880,9 @@
 
   function computeRows(draftPos){
     const open=snapshotAt(previousMonthEnd(selectedMonth));
-    const close=snapshotAt(monthEnd(selectedMonth));
+    const actualClose=snapshotAt(monthEnd(selectedMonth));
+    const close=snapshotAt(monthEnd(selectedMonth),true);
+    const stocktakeNotes=stocktakeNotesForMonth();
     const stats=monthStats();
     const correctionDeltas=itemCorrectionDeltasForMonth();
     const pmap=posMap();
@@ -884,6 +904,10 @@
       const closing=selectedMonth===currentMonth()
         ? num(item.fridge_quantity)+num(item.warehouse_quantity)
         : (closeState&&closeState.exists?num(closeState.total):0);
+      const actualState=actualClose.get(key);
+      const actualClosing=selectedMonth===currentMonth()?closing:(actualState&&actualState.exists?num(actualState.total):0);
+      const adjustmentNotes=stocktakeNotes.get(key)||[];
+      const stocktakeDelta=clean(actualClosing-closing);
       const physicalSold=clean(opening+inbound-closing+num(correctionDeltas.get(key)));
       const settlement=crossPaid.get(key)||{qty:0,notes:[]};
       const sold=clean(physicalSold+settlement.qty);
@@ -907,7 +931,7 @@
       const remainingNoPaid=clean(Math.max(0,s.noPaid-paidThisMonth.qty));
       const explained=posValue===null?null:posValue+s.takeaway+s.foc+s.kitchen+remainingNoPaid+s.cancelIn+s.other+s.borrow-s.returned;
       const diff=explained===null?null:clean(explained-sold);
-      const uncertain=!!(openState?.totalUncertain||closeState?.totalUncertain);
+      const uncertain=!!(openState?.totalUncertain||closeState?.totalUncertain||actualState?.totalUncertain||adjustmentNotes.some(n=>n.delta===null)||Math.abs(stocktakeDelta-clean(adjustmentNotes.reduce((sum,n)=>sum+num(n.delta),0)))>0.000001);
       const review=rmap.get(key+'|'+String(selectedMonth))
         || reviewRows.find(x=>x.month_key===selectedMonth&&String(x.item_name||'')===String(item.name||''))
         || null;
@@ -932,7 +956,7 @@
         ||hasMonthData;
       if(!relevant)return null;
 
-      return {item,...s,noPaid:remainingNoPaid,paidThisMonth,inbound,opening,closing,sold,physicalSold,settlement,posValue,entActualValue,entDiff,explained,diff,uncertain,reviewNote,reviewable,reviewSignature,storedManualOk,manualOk,manualOkStale};
+      return {item,...s,noPaid:remainingNoPaid,paidThisMonth,inbound,opening,closing,actualClosing,stocktakeDelta,stocktakeNotes:adjustmentNotes,sold,physicalSold,settlement,posValue,entActualValue,entDiff,explained,diff,uncertain,reviewNote,reviewable,reviewSignature,storedManualOk,manualOk,manualOkStale};
     }).filter(Boolean);
 
     rows.sort((a,b)=>{
@@ -995,6 +1019,7 @@
       ['reconClosingTotal','reconSoldTotal','reconPosTotal','reconSpecialTotal','reconIssueTotal'].forEach(id=>{
         const el=document.getElementById(id);if(el)el.textContent='-';
       });
+      const stocktakeTotal=document.getElementById('reconStocktakeTotal');if(stocktakeTotal)stocktakeTotal.textContent='';
       renderReviewDetails(allRows);
       updateLockUI();
       return;
@@ -1010,7 +1035,7 @@
         <td class="recon-name-cell" title="${h(r.item.name)}"><b>${h(r.item.name)}</b><div class="recon-sub">${h(r.item.unit||'')}</div></td>
         <td style="text-align:center"><span class="pill category-pill">${h(r.item.category||'-')}</span></td>
         <td>${clean(r.opening)}</td>
-        <td>${clean(r.closing)}</td>
+        <td>${stocktakeClosingHtml(r)}</td>
         <td><span class="recon-inbound-number">${clean(r.inbound)}</span>${noteBadge}</td>
         <td>${r.settlement.qty?`<b>${clean(r.physicalSold)} + ${clean(r.settlement.qty)} = ${clean(r.sold)}</b><button type="button" class="recon-cross-paid-note-btn recon-inbound-note-btn" data-item-id="${h(r.item.id)}" title="查看跨月付款备注">备注</button>`:`<b>${clean(r.sold)}</b>`}</td>
         <td><input class="recon-pos-input" data-item-id="${h(r.item.id)}" type="number" min="0" step="0.01" value="${h(input)}" placeholder="未录入" ${locked?'disabled':''}>${beverageNoteHtml(r.item.id,beverageNotes)}</td>
@@ -1036,6 +1061,10 @@
       const notes=inboundNotes.get(String(btn.dataset.itemId))||[];
       const total=clean(notes.reduce((sum,x)=>sum+num(x.qty),0));
       alert('有备注入库：共 '+notes.length+' 笔｜数量合计 '+total+'\n\n'+notes.map(x=>x.date+'｜入库 '+x.qty+'｜'+x.note).join('\n'));
+    });
+    body.querySelectorAll('.recon-stocktake-note-btn').forEach(btn=>btn.onclick=()=>{
+      const r=allRows.find(x=>String(x.item.id)===String(btn.dataset.itemId));if(!r)return;
+      alert('月底盘点调整｜'+r.item.name+'\n\n'+r.stocktakeNotes.map(n=>n.date+'｜'+n.location+'｜'+(n.before===null?'未知':n.before)+' → '+(n.after===null?'未知':n.after)+'（'+(n.delta===null?'需核实':signedStocktake(n.delta))+'）\n'+n.note+'\n操作人：'+(n.operator||'—')).join('\n\n')+'\n\n月结计算库存 '+r.closing+'；盘点后库存 '+r.actualClosing+'。盘点调整不参与本月 POS 核对。');
     });
     body.querySelectorAll('.recon-same-paid-note-btn').forEach(btn=>btn.onclick=()=>{
       const row=allRows.find(r=>String(r.item.id)===String(btn.dataset.itemId));
@@ -1151,6 +1180,8 @@
     const issue=clean(rows.reduce((s,r)=>s+(r.uncertain||r.diff===null||r.manualOk?0:Math.abs(num(r.diff))),0));
     document.getElementById('reconOpeningTotal').textContent=opening;
     document.getElementById('reconClosingTotal').textContent=closing;
+    const stocktakeTotal=document.getElementById('reconStocktakeTotal');
+    if(stocktakeTotal){const adjusted=rows.filter(r=>r.stocktakeNotes.length);const delta=clean(rows.reduce((sum,r)=>sum+r.stocktakeDelta,0));const actual=clean(rows.reduce((sum,r)=>sum+r.actualClosing,0));const minus=clean(adjusted.reduce((sum,r)=>sum+Math.min(0,r.stocktakeDelta),0));const plus=clean(adjusted.reduce((sum,r)=>sum+Math.max(0,r.stocktakeDelta),0));stocktakeTotal.textContent=adjusted.length?'盘点调整 '+signedStocktake(delta)+'（短少 '+minus+' / 多出 +'+plus+'）｜实际 '+actual:'';stocktakeTotal.style.color=delta<0?'#b42318':delta>0?'#087f5b':'';}
     document.getElementById('reconSoldTotal').textContent=sold;
     document.getElementById('reconPosTotal').textContent=pos;
     document.getElementById('reconSpecialTotal').textContent=special;
@@ -1476,7 +1507,10 @@
         '名称':r.item.name||'',
         '类别':r.item.category||'',
         '上月结存':clean(r.opening),
-        '本月结存':'',
+        '本月结存（盘点前）':'',
+        '盘点调整':'',
+        '盘点后库存':'',
+        '盘点调整明细':'',
         '本月入库':'',
         '本月实际减少':'',
         'POS 销量':'',
@@ -1499,7 +1533,10 @@
         '名称':r.item.name||'',
         '类别':r.item.category||'',
         '上月结存':clean(r.opening),
-        '本月结存':clean(r.closing),
+        '本月结存（盘点前）':clean(r.closing),
+        '盘点调整':r.stocktakeNotes.length?clean(r.stocktakeDelta):'',
+        '盘点后库存':clean(r.actualClosing),
+        '盘点调整明细':r.stocktakeNotes.map(n=>n.date+'｜'+n.location+'｜'+n.before+' → '+n.after+'｜'+n.note+'｜'+n.operator).join('；'),
         '本月入库':clean(r.inbound),
         '本月实际减少':clean(r.sold),
         'POS 销量':r.posValue===null?'':clean(r.posValue),
