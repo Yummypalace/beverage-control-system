@@ -762,11 +762,48 @@
     const map=new Map(),resolver=window.InventoryHistoryEngine.createResolver(historyItems());
     allLogs.forEach(log=>{
       if(monthOf(log)!==selectedMonth||log.action!=='IN'||log.correction_ref)return;
-      const raw=String(log.note||'').trim();const note=raw.replace(/^(?:冰箱|仓库)\s*｜\s*/,'').trim();if(!note)return;
+      const raw=String(log.note||'').trim();const note=raw.replace(/^(?:冰箱|仓库)(?:\s*｜\s*|$)/,'').trim();
       const id=resolver.resolve(log);if(!id)return;
       const key=String(id);if(!map.has(key))map.set(key,[]);
       map.get(key).push({date:dateOf(log),qty:num(log.quantity),note});
     });return map;
+  }
+  // Presentation-only grouping; never changes the underlying inbound quantity.
+  function inboundGroups(notes,total){
+    const groups=new Map();
+    for(const n of notes){
+      const note=String(n.note||'');
+      let key,label,desc;
+      if(/重卖|重新卖|再卖|resell/i.test(note)){key='resell';label='重卖';desc='重卖入库';}
+      else if(/重买|重新买|repurchase/i.test(note)){key='repurchase';label='重买';desc='重新购买';}
+      else if(/supplier|供应商|采购|供货商/i.test(note)){key='supplier';label='Supplier';desc='供应商采购';}
+      else if(!note){key='normal';label='普通入库';desc='未注明来源';}
+      else{key='other';label='其他入库';desc='其他备注入库';}
+      if(!groups.has(key))groups.set(key,{key,label,desc,qty:0,entries:[]});
+      const g=groups.get(key);g.qty=clean(g.qty+num(n.qty));g.entries.push(n);
+    }
+    const remainder=clean(total-notes.reduce((sum,n)=>sum+num(n.qty),0));
+    if(remainder!==0)groups.set('initial',{key:'initial',label:'期初/其他',desc:'计入本月入库的期初或其他数量',qty:remainder,entries:[]});
+    const order=['supplier','resell','repurchase','normal','other','initial'];
+    return [...groups.values()].sort((a,b)=>order.indexOf(a.key)-order.indexOf(b.key));
+  }
+  function inboundGroupHtml(row,notes){
+    const groups=inboundGroups(notes,row.inbound);
+    if(!groups.length)return '';
+    return '<div class="recon-inbound-tags">'+groups.map(g=>'<button type="button" class="recon-inbound-group-btn" data-item-id="'+h(row.item.id)+'" title="查看入库明细">'+h(g.label)+' '+h(g.qty>=0?'+'+g.qty:g.qty)+'</button>').join('')+'</div>';
+  }
+  function openInboundGroups(row,notes){
+    const groups=inboundGroups(notes,row.inbound);
+    if(!groups.length)return;
+    const d=document.createElement('dialog');
+    d.className='recon-conversion-detail-dialog recon-inbound-detail-dialog';
+    d.setAttribute('aria-label','入库明细');
+    d.innerHTML='<div class="rcd-header"><span class="rcd-icon" aria-hidden="true">↳</span><strong>'+h(row.item.name)+' · 入库明细</strong></div><div class="rcd-body"><div class="rid-total"><small>本月入库总数</small><b>'+h(clean(row.inbound))+'</b></div>'+groups.map(g=>'<div class="rid-group"><div><strong>'+h(g.label==='Supplier'?'Supplier 采购':g.label)+'</strong><small>'+h(g.desc)+(g.entries.length?' · 共 '+g.entries.length+' 笔':'')+'</small></div><b>'+h(g.qty>=0?'+'+g.qty:g.qty)+'</b></div>').join('')+'<div class="rid-group rid-sum"><strong>合计</strong><b>'+h(clean(row.inbound))+'</b></div></div><div class="rcd-footer"><button type="button">关闭</button></div>';
+    const btn=d.querySelector('.rcd-footer button');
+    btn.onclick=()=>d.close();
+    d.addEventListener('close',()=>d.remove(),{once:true});
+    document.body.appendChild(d);
+    try{d.showModal();btn.focus();}catch(e){d.remove();alert(row.item.name+' · 入库明细\\n'+groups.map(g=>g.label+' '+g.qty).join('\\n')+'\\n合计 '+clean(row.inbound));}
   }
   function sameMonthPaidMap(){
     const map=new Map(),logById=new Map(allLogs.map(x=>[String(x.id),x]));
@@ -1042,7 +1079,7 @@
     const inboundNotes=inboundNotesForMonth();
     body.innerHTML=rows.map(r=>{
       const notes=inboundNotes.get(String(r.item.id))||[];
-      const noteBadge=notes.length?'<button type="button" class="recon-inbound-note-btn" data-item-id="'+h(r.item.id)+'" title="点击查看入库备注">备注：'+h(notes.length===1?notes[0].note:(notes[0].note+' 等'+notes.length+'笔'))+'</button>':'';
+      const noteBadge=inboundGroupHtml(r,notes);
       const input=r.posValue===null?'':clean(r.posValue);
       const alert=!r.uncertain&&r.diff!==null&&Math.abs(r.diff)>0.000001&&!r.manualOk;
       return `<tr class="${alert?'recon-alert-row':''}">
@@ -1071,6 +1108,10 @@
       </tr>`;
     }).join('')||'<tr><td colspan="22">暂无饮料资料</td></tr>';
 
+    body.querySelectorAll('.recon-inbound-group-btn').forEach(btn=>btn.onclick=()=>{
+      const row=allRows.find(x=>String(x.item.id)===String(btn.dataset.itemId));
+      if(row)openInboundGroups(row,inboundNotes.get(String(row.item.id))||[]);
+    });
     body.querySelectorAll('.recon-inbound-note-btn').forEach(btn=>btn.onclick=()=>{
       const notes=inboundNotes.get(String(btn.dataset.itemId))||[];
       const total=clean(notes.reduce((sum,x)=>sum+num(x.qty),0));
@@ -1757,7 +1798,7 @@
     const s=document.createElement('style');s.id='monthlyReconciliationStyle';s.textContent=`
 #monthlyReconciliation{padding:0 2px 24px}
 .recon-head{display:flex;align-items:flex-start;justify-content:space-between;gap:14px;margin:4px 0 14px}.recon-head h2{margin:0 0 4px;font-size:22px;color:#102a43}.recon-head>span{font-size:13px;color:#667085;padding-top:5px}
-.recon-controls{display:flex;align-items:flex-end;justify-content:space-between;gap:12px;margin-bottom:12px;background:#f8fafc}.recon-control-left{display:flex;align-items:flex-end;gap:12px;flex-wrap:wrap}.recon-controls label{font-size:12px;color:#667085;font-weight:700;display:flex;flex-direction:column;gap:6px;min-width:190px}.recon-controls select,.recon-controls input{min-height:42px}.recon-search-label{min-width:260px!important}.recon-control-actions{display:flex;gap:8px;align-items:center}.recon-control-actions button{min-height:42px}.recon-inbound-note-btn{display:inline-block;margin:4px 0 0;padding:3px 6px;min-height:0;border-radius:999px;background:#edf3f8!important;color:#315b7d!important;font-size:10px;line-height:1.35;white-space:nowrap}.recon-inbound-number{display:block}.recon-inbound-note-btn{max-width:100%;overflow:hidden;text-overflow:ellipsis}.recon-lock-export-stack{display:flex;flex-direction:column;align-items:stretch;gap:8px;min-width:114px}.recon-lock-export-stack button{width:100%;white-space:normal}.recon-autosave-status{display:inline-flex;align-items:center;min-height:42px;padding:0 12px;border-radius:10px;background:#eef2f6;color:#667085;font-size:13px;font-weight:700;white-space:nowrap}.recon-autosave-status[data-state="saving"],.recon-autosave-status[data-state="pending"]{color:#b7791f}.recon-autosave-status[data-state="saved"]{color:#087f5b;background:#edf9f4}.recon-autosave-status[data-state="error"]{color:#c92a2a;background:#fff1f1}.recon-lock-status{display:inline-flex;align-items:center;justify-content:center;min-height:42px;padding:0 12px;border-radius:10px;background:#eef2f6;color:#667085;font-size:13px;font-weight:700;white-space:nowrap}.recon-lock-status[data-state="locked"]{background:#edf9f4;color:#087f5b}.recon-lock-status[data-state="open"]{background:#fff7e6;color:#b7791f}.recon-lock-status[data-state="current"]{background:#eef2f6;color:#667085}.recon-controls{align-items:stretch!important}
+.recon-controls{display:flex;align-items:flex-end;justify-content:space-between;gap:12px;margin-bottom:12px;background:#f8fafc}.recon-control-left{display:flex;align-items:flex-end;gap:12px;flex-wrap:wrap}.recon-controls label{font-size:12px;color:#667085;font-weight:700;display:flex;flex-direction:column;gap:6px;min-width:190px}.recon-controls select,.recon-controls input{min-height:42px}.recon-search-label{min-width:260px!important}.recon-control-actions{display:flex;gap:8px;align-items:center}.recon-control-actions button{min-height:42px}.recon-inbound-note-btn{display:inline-block;margin:4px 0 0;padding:3px 6px;min-height:0;border-radius:999px;background:#edf3f8!important;color:#315b7d!important;font-size:10px;line-height:1.35;white-space:nowrap}.recon-inbound-number{display:block}.recon-inbound-tags{display:flex;justify-content:center;align-items:center;flex-wrap:wrap;gap:3px;margin-top:4px}.recon-inbound-group-btn{display:inline-flex;align-items:center;justify-content:center;border:0!important;background:#edf3f9!important;color:#315b7d!important;border-radius:6px!important;font-size:10px!important;font-weight:600;line-height:1.25;white-space:nowrap;padding:3px 6px!important;min-height:18px!important;max-width:100%;cursor:pointer}.recon-inbound-group-btn:hover{background:#dbe8f4!important}.rid-total{text-align:center;padding:14px 8px 18px;background:#f8fafc;border:1px solid #e8edf2;border-radius:10px;margin-bottom:8px}.rid-total small,.rid-group small{display:block;color:#667085;font-size:12px;line-height:1.6}.rid-total b{display:block;font-size:32px;color:#173b5e;line-height:1.3;margin-top:4px}.rid-group{display:flex;justify-content:space-between;align-items:center;gap:12px;padding:14px 0;border-bottom:1px solid #edf0f4}.rid-group strong{font-size:14px}.rid-group>b{font-size:20px;color:#173b5e;font-variant-numeric:tabular-nums;white-space:nowrap}.rid-sum{border-bottom:0;padding-bottom:0}.recon-inbound-note-btn{max-width:100%;overflow:hidden;text-overflow:ellipsis}.recon-lock-export-stack{display:flex;flex-direction:column;align-items:stretch;gap:8px;min-width:114px}.recon-lock-export-stack button{width:100%;white-space:normal}.recon-autosave-status{display:inline-flex;align-items:center;min-height:42px;padding:0 12px;border-radius:10px;background:#eef2f6;color:#667085;font-size:13px;font-weight:700;white-space:nowrap}.recon-autosave-status[data-state="saving"],.recon-autosave-status[data-state="pending"]{color:#b7791f}.recon-autosave-status[data-state="saved"]{color:#087f5b;background:#edf9f4}.recon-autosave-status[data-state="error"]{color:#c92a2a;background:#fff1f1}.recon-lock-status{display:inline-flex;align-items:center;justify-content:center;min-height:42px;padding:0 12px;border-radius:10px;background:#eef2f6;color:#667085;font-size:13px;font-weight:700;white-space:nowrap}.recon-lock-status[data-state="locked"]{background:#edf9f4;color:#087f5b}.recon-lock-status[data-state="open"]{background:#fff7e6;color:#b7791f}.recon-lock-status[data-state="current"]{background:#eef2f6;color:#667085}.recon-controls{align-items:stretch!important}
 .recon-control-actions{display:grid!important;grid-template-columns:minmax(0,1fr) 154px!important;grid-template-rows:auto auto!important;gap:8px 14px!important;align-content:center!important;align-items:center!important;min-width:0;flex:1 1 540px}
 .recon-action-main{display:flex;align-items:center;justify-content:flex-end;gap:8px;grid-column:1;grid-row:1;min-width:0}
 .recon-action-main button{width:auto!important;min-width:0;padding:10px 13px!important;white-space:nowrap!important;line-height:1.3!important}
