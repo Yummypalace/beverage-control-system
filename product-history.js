@@ -26,11 +26,12 @@
 #productHistoryBox .product-history-table td:nth-child(5){min-width:210px;white-space:nowrap}
 #productHistoryBox .product-history-table th:nth-child(6),
 #productHistoryBox .product-history-table td:nth-child(6){min-width:110px;white-space:nowrap}
+#productHistoryBox .ph-breakdown{display:grid;grid-template-columns:repeat(auto-fit,minmax(145px,1fr));gap:8px;margin:10px 0 14px}#productHistoryBox .ph-stat{padding:12px;border:1px solid #e5e7eb;border-radius:9px;background:#fafbfc}#productHistoryBox .ph-stat small{display:block;color:#667085;font-size:12px;margin-bottom:5px}#productHistoryBox .ph-stat b{font-size:19px;color:#17324d;font-variant-numeric:tabular-nums}#productHistoryBox .ph-explain{grid-column:1/-1;color:#667085;font-size:12px;line-height:1.6}#productHistoryBox .ph-in{color:#087f5b;font-weight:600}#productHistoryBox .ph-out{color:#b42318;font-weight:600}
 #productHistoryBox .product-history-closing td{background:#f7f9fc!important;border-top:2px solid #dce3ea;font-weight:700;color:#173b5e}
 `;
     document.head.appendChild(s);
   }
-  function ensureHistoryBox(){ensureHistoryStyle();const drawer=document.getElementById('itemDrawer');if(!drawer||document.getElementById('productHistoryBox'))return;const danger=drawer.querySelector('.danger-zone'),box=document.createElement('div');box.id='productHistoryBox';box.style.marginTop='22px';box.innerHTML=`<div class="section-head"><h3 style="margin:0;font-size:17px">入库 / 出库历史</h3><span id="productHistorySummary" class="hint"></span></div><div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(145px,1fr));gap:10px;margin:12px 0 14px;padding:12px;border:1px solid #e5e7eb;border-radius:12px;background:#fafbfc"><label style="font-size:12px;color:#6b7280;display:flex;flex-direction:column;gap:5px">月份<select id="historyMonthFilter"></select></label><label style="font-size:12px;color:#6b7280;display:flex;flex-direction:column;gap:5px">操作类型<select id="historyActionFilter"><option value="">全部操作</option><option value="IN">只看入库</option><option value="OUT">只看出库</option><option value="BORROW">只看借出</option><option value="RETURN">只看还回</option><option value="TRANSFER">只看移库</option><option value="ADJUST">只看盘点</option><option value="CREATE">只看新增</option><option value="EDIT">只看编辑</option></select></label><label style="font-size:12px;color:#6b7280;display:flex;flex-direction:column;gap:5px">查找<input id="historyKeywordFilter" placeholder="备注或操作账号"></label><div style="display:flex;align-items:flex-end"><button id="historyResetBtn" class="secondary" style="width:100%">回到本月</button></div></div><div id="historyFilterMessage" class="hint" style="margin-bottom:8px"></div><div class="tablewrap" style="margin-top:8px"><table class="product-history-table"><thead><tr><th>日期</th><th>操作</th><th>数量</th><th>位置 / 备注</th><th>操作人</th><th>操作</th></tr></thead><tbody id="productHistoryBody"><tr><td colspan="6">读取中...</td></tr></tbody></table></div>`;drawer.insertBefore(box,danger||null);document.getElementById('historyMonthFilter').onchange=applyHistoryFilters;document.getElementById('historyActionFilter').onchange=applyHistoryFilters;document.getElementById('historyKeywordFilter').oninput=applyHistoryFilters;document.getElementById('historyResetBtn').onclick=()=>{resetHistoryFilters();applyHistoryFilters();};}
+  function ensureHistoryBox(){ensureHistoryStyle();const drawer=document.getElementById('itemDrawer');if(!drawer||document.getElementById('productHistoryBox'))return;const danger=drawer.querySelector('.danger-zone'),box=document.createElement('div');box.id='productHistoryBox';box.style.marginTop='22px';box.innerHTML=`<div class="section-head"><h3 style="margin:0;font-size:17px">入库 / 出库历史</h3><span id="productHistorySummary" class="hint"></span></div><div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(145px,1fr));gap:10px;margin:12px 0 14px;padding:12px;border:1px solid #e5e7eb;border-radius:12px;background:#fafbfc"><label style="font-size:12px;color:#6b7280;display:flex;flex-direction:column;gap:5px">月份<select id="historyMonthFilter"></select></label><label style="font-size:12px;color:#6b7280;display:flex;flex-direction:column;gap:5px">操作类型<select id="historyActionFilter"><option value="">全部操作</option><option value="IN">只看原始入库</option><option value="OUT">只看原始出库</option><option value="CORRECTION">只看转换／更正</option><option value="BORROW">只看借出</option><option value="RETURN">只看还回</option><option value="TRANSFER">只看移库</option><option value="ADJUST">只看盘点</option><option value="CREATE">只看新增</option><option value="EDIT">只看编辑</option></select></label><label style="font-size:12px;color:#6b7280;display:flex;flex-direction:column;gap:5px">查找<input id="historyKeywordFilter" placeholder="备注或操作账号"></label><div style="display:flex;align-items:flex-end"><button id="historyResetBtn" class="secondary" style="width:100%">回到本月</button></div></div><div id="productHistoryBreakdown" class="ph-breakdown"></div><div id="historyFilterMessage" class="hint" style="margin-bottom:8px"></div><div class="tablewrap" style="margin-top:8px"><table class="product-history-table"><thead><tr><th>日期</th><th>操作</th><th>数量</th><th>位置 / 备注</th><th>操作人</th><th>操作</th></tr></thead><tbody id="productHistoryBody"><tr><td colspan="6">读取中...</td></tr></tbody></table></div>`;drawer.insertBefore(box,danger||null);document.getElementById('historyMonthFilter').onchange=applyHistoryFilters;document.getElementById('historyActionFilter').onchange=applyHistoryFilters;document.getElementById('historyKeywordFilter').oninput=applyHistoryFilters;document.getElementById('historyResetBtn').onclick=()=>{resetHistoryFilters();applyHistoryFilters();};}
   function availableMonths(){
     const valid=m=>/^\d{4}-(0[1-9]|1[0-2])$/.test(m);
     const months=new Set(historyRows.map(r=>dateOf(r).slice(0,7)).filter(valid));
@@ -98,6 +99,27 @@
     if(!state||!state.exists||state.totalUncertain)return '—';
     return Number(state.total.toFixed(2));
   }
+  function isCorrection(r){return !!r.correction_ref||isBeverageConversionLog(r);}
+  function historyTotals(rows){
+    let inbound=0,outbound=0,conversionIn=0,conversionOut=0,borrow=0,returned=0;
+    for(const r of rows){
+      const q=Number(r.quantity||0);
+      if(isCorrection(r)){
+        if(r.action==='IN')conversionIn+=q;
+        if(r.action==='OUT')conversionOut+=q;
+        continue;
+      }
+      if(r.action==='IN')inbound+=q;
+      if(r.action==='OUT')outbound+=q;
+      if(r.action==='BORROW')borrow+=q;
+      if(r.action==='RETURN')returned+=q;
+    }
+    return {inbound,outbound,conversionIn,conversionOut,borrow,returned,net:outbound+borrow-returned+conversionOut-conversionIn};
+  }
+  function signedQuantity(r){
+    const q=Number(r.quantity||0);
+    return ['IN','RETURN'].includes(r.action)?'+'+q:['OUT','BORROW'].includes(r.action)?'−'+q:String(q);
+  }
   function applyHistoryFilters(){
     const body=document.getElementById('productHistoryBody'),summary=document.getElementById('productHistorySummary'),message=document.getElementById('historyFilterMessage');if(!body)return;
     const month=document.getElementById('historyMonthFilter')?.value||currentMonth();
@@ -106,16 +128,23 @@
     const filtered=historyRows.filter(r=>{
       const date=dateOf(r);
       if(month!=='all'&&date.slice(0,7)!==month)return false;
-      if(action&&r.action!==action)return false;
+      if(action==='CORRECTION'&&!isCorrection(r))return false;
+      if(action&&action!=='CORRECTION'&&(r.action!==action||isCorrection(r)))return false;
       if(keyword&&!([actionName(r.action,r),r.note,r.user_email,date].join(' ').toLowerCase().includes(keyword)))return false;
       return true;
     });
-    const inQty=filtered.filter(r=>r.action==='IN').reduce((s,r)=>s+Number(r.quantity||0),0);
-    const outQty=filtered.filter(r=>r.action==='OUT').reduce((s,r)=>s+Number(r.quantity||0),0);
+    const totals=historyTotals(historyRows.filter(r=>month==='all'||dateOf(r).slice(0,7)===month));
+    const format=n=>String(Number(n.toFixed(2)));
     const closing=month===currentMonth()&&currentItem?Number((Number(currentItem.fridge_quantity||0)+Number(currentItem.warehouse_quantity||0)).toFixed(2)):closingAt(month);
-    if(summary)summary.textContent=`${month==='all'?'全部月份':monthLabel(month)} · 入库 ${inQty} / 出库 ${outQty}`;
+    if(summary)summary.textContent=`${month==='all'?'全部月份':monthLabel(month)} · 原始入库 ${format(totals.inbound)} / 原始出库 ${format(totals.outbound)}`;
+    const breakdown=document.getElementById('productHistoryBreakdown');
+    if(breakdown){
+      const conversion=`+${format(totals.conversionIn)} / −${format(totals.conversionOut)}`;
+      const extra=totals.borrow||totals.returned?` · 借出 ${format(totals.borrow)} / 还回 ${format(totals.returned)}`:'';
+      breakdown.innerHTML=`<div class="ph-stat"><small>原始出库</small><b>${format(totals.outbound)}</b></div><div class="ph-stat"><small>转换／更正（库存加减）</small><b>${conversion}</b></div><div class="ph-stat"><small>出库净减少（含转换、借还）</small><b>${format(totals.net)}</b></div><div class="ph-explain">以上为所选月份全部记录，不随操作类型或搜索变化。原始出库不含转换；净减少不含普通入库、盘点调整或跨月付款。${extra}</div>`;
+    }
     if(message)message.textContent=month==='all'?`显示全部月份 ${filtered.length} 条记录。`:`显示 ${filtered.length} 条 ${monthLabel(month)}记录；其他月份已收起。`;
-    const rowsHtml=filtered.map(r=>`<tr><td>${esc(dateOf(r))}</td><td><b>${esc(actionName(r.action,r))}</b></td><td>${Number(r.quantity||0)}</td><td>${esc(r.note||'')}</td><td>${esc(r.user_email||'')}</td><td>${isBeverageConversionLog(r)?'<span class="hint">转换流水（不可重复撤销）</span>':canUndo(r)?`<button class="secondary history-undo-btn" data-id="${r.id}" style="padding:5px 8px;font-size:12px">${r.correction_ref?'撤销更正':'撤销'}</button>`:'<span class="hint">不可自动撤销</span>'}</td></tr>`).join('');
+    const rowsHtml=filtered.map(r=>`<tr><td>${esc(dateOf(r))}</td><td><b>${esc(actionName(r.action,r))}</b></td><td class="${['IN','RETURN'].includes(r.action)?'ph-in':['OUT','BORROW'].includes(r.action)?'ph-out':''}">${esc(signedQuantity(r))}</td><td>${esc(r.note||'')}</td><td>${esc(r.user_email||'')}</td><td>${isBeverageConversionLog(r)?'<span class="hint">转换流水（不可重复撤销）</span>':canUndo(r)?`<button class="secondary history-undo-btn" data-id="${r.id}" style="padding:5px 8px;font-size:12px">${r.correction_ref?'撤销更正':'撤销'}</button>`:'<span class="hint">不可自动撤销</span>'}</td></tr>`).join('');
     const closingLabel=month===currentMonth()?'当前库存':'月末结存';
     const closingNote=month===currentMonth()?'':'该月份结束后的库存总数';
     const closingRow=month==='all'?'':`<tr class="product-history-closing"><td colspan="2"><b>${esc(monthLabel(month))} ${closingLabel}</b></td><td><b>${closing}</b></td><td colspan="3">${closingNote}</td></tr>`;
