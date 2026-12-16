@@ -73,6 +73,27 @@
       d.innerHTML='<div class="sp-header"><span class="sp-icon" aria-hidden="true">!</span><div class="sp-title" id="sharedDecisionTitle"></div></div><div class="sp-body" id="sharedDecisionBody"></div><div class="sp-input-area"></div><div class="sp-footer"><button type="button" class="sp-cancel">取消</button><button type="button" class="sp-confirm">确认</button></div>';
       d.querySelector('.sp-title').textContent=mode==='prompt'?'输入确认':danger?'请确认操作':'确认操作';
       d.querySelector('.sp-body').textContent=msg;
+      // Dedicated month lock appearance; the original confirmation message
+      // and boolean result remain unchanged.
+      const lock=mode==='confirm'&&msg.match(/^确定完成 (.+?) 月结并锁定吗？/);
+      const unlock=mode==='confirm'&&msg.match(/^(.+?) 已锁定。/);
+      if(lock||unlock){
+        const opening=Boolean(unlock);
+        d.dataset.kind=opening?'month-unlock':'month-lock';
+        const month=(lock||unlock)[1];
+        d.querySelector('.sp-title').textContent=opening?'重新开启月结':'完成月结并锁定';
+        d.querySelector('.sp-icon').innerHTML=opening?'<svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="4" y="11" width="16" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 7.5-2"/></svg>':'<svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="4" y="11" width="16" height="10" rx="2"/><path d="M8 11V7a4 4 0 1 1 8 0v4"/><path d="M12 15v2"/></svg>';
+        const body=d.querySelector('.sp-body');body.textContent='';
+        const summary=document.createElement('div');summary.className='sp-month-card';
+        const caption=document.createElement('small');caption.textContent='核对月份';
+        const monthText=document.createElement('strong');monthText.textContent=month;
+        const status=document.createElement('span');status.className='sp-month-status';status.textContent=opening?'已锁定 → 可编辑':'未锁定 → 已锁定';
+        summary.append(caption,monthText,status);
+        const desc=document.createElement('div');desc.className='sp-month-desc';
+        const parts=msg.split('\n\n');desc.textContent=parts.slice(1).join('\n\n');
+        body.append(summary,desc);
+        d.querySelector('.sp-confirm').textContent=opening?'确认重新开启':'确认锁定';
+      }
       let input=null,result=mode==='confirm'?false:null;
       if(mode==='prompt'){
         input=document.createElement(msg.includes('手动复制')?'textarea':'input');
@@ -103,6 +124,15 @@
     '#sharedDecisionDialog .sp-cancel{background:white!important;color:#344054!important;border:1px solid #d7e0ea!important}'+
     '#sharedDecisionDialog .sp-confirm{background:#173b5e!important;color:white!important;border:0!important}'+
     '#sharedDecisionDialog[data-kind="danger"] .sp-confirm{background:#b42318!important}';
+  css.textContent+=
+    '#sharedDecisionDialog[data-kind="month-lock"],#sharedDecisionDialog[data-kind="month-unlock"]{width:min(440px,calc(100vw - 32px))}'+
+    '#sharedDecisionDialog[data-kind="month-lock"] .sp-icon{background:#e6f2ec;color:#087f5b}'+
+    '#sharedDecisionDialog[data-kind="month-unlock"] .sp-icon{background:#fff3df;color:#98631e}'+
+    '#sharedDecisionDialog .sp-month-card{display:flex;flex-direction:column;align-items:center;gap:6px;padding:18px 12px;background:#f5f8fb;border:1px solid #e4ebf2;border-radius:12px;margin-bottom:18px}'+
+    '#sharedDecisionDialog .sp-month-card small{color:#667085;font-size:12px}#sharedDecisionDialog .sp-month-card strong{font-size:25px;color:#173b5e;line-height:1.3}'+
+    '#sharedDecisionDialog .sp-month-status{font-size:12px;color:#087f5b}#sharedDecisionDialog[data-kind="month-unlock"] .sp-month-status{color:#98631e}'+
+    '#sharedDecisionDialog .sp-month-desc{font-size:14px;line-height:1.8;color:#475467;white-space:pre-wrap}'+
+    '#sharedDecisionDialog[data-kind="month-lock"] .sp-confirm,#sharedDecisionDialog[data-kind="month-unlock"] .sp-confirm{background:#173b5e!important;min-width:120px}';
   window.appConfirm=(message)=>decision(message,'confirm');
   window.appPrompt=(message,value='')=>decision(message,'prompt',value);
   window.alert=function(message){queue.push(String(message??''));showNext();};
