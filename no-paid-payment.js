@@ -160,7 +160,7 @@
     if(!undo&&d.classList.contains('is-locked'))return;
     const date=undo?null:$('noPaidPaymentDate').value;
     if(!undo&&!date)return alert('请选择日期');
-    if(undo&&!confirm('确定将这笔记录恢复为未付款？'))return;
+    if(undo&&!await window.appConfirm('确定将这笔记录恢复为未付款？'))return;
     busy=true;
     const btn=$('noPaidPaymentSave');btn.disabled=true;
     try{
